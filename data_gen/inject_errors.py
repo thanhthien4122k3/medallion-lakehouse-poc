@@ -124,7 +124,7 @@ def inject(src: Path, out: Path, seed: int) -> dict:
 
     summary = {
         "seed": seed,
-        "source": str(src),
+        "source": src.name,  # chỉ tên thư mục, không ghi đường dẫn máy để kết quả giống nhau trên mọi máy
         "total_errors": len(truth),
         "by_table_and_type": {f"{t}.{e}": c for (t, e), c in sorted(counts.items())},
     }
