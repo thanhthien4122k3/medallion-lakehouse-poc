@@ -1,0 +1,113 @@
+name: medallion-poc
+
+# Mục 1.1: MinIO (object storage, S3-compatible) và tạo 4 bucket.
+# Chạy từ thư mục gốc repo:
+#   docker compose -f infra/docker-compose.yml up -d
+# Console: http://localhost:9001   API S3: http://localhost:9000
+#
+# Lưu ý: image minio/minio không còn truy cập được từ Docker Hub trên máy này.
+# Dùng bitnamilegacy/minio:2024.6.6 (đóng gói lại binary MinIO build 2024-06-06).
+# Bản build 2025-05 đã bỏ web console nên không dùng được. Ghim theo digest để tái lập.
+# Bucket được tạo tự động qua MINIO_DEFAULT_BUCKETS.
+
+services:
+  minio:
+    image: bitnamilegacy/minio@sha256:d068c74d77d4d58cb4ff1b285b5824cbe38a91ecccd77ff92ddc4975d4a01cee
+    container_name: medallion-minio
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin123}
+      MINIO_DEFAULT_BUCKETS: landing,bronze,silver,gold
+      MINIO_SCHEME: http
+      MINIO_SERVER_URL: http://localhost:9000
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio_data:/bitnami/minio/data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # Mục 1.2: PostgreSQL làm metadata database cho Airflow.
+  postgres:
+    image: postgres:15
+    container_name: medallion-postgres
+    environment:
+      POSTGRES_USER: airflow
+      POSTGRES_PASSWORD: airflow
+      POSTGRES_DB: airflow
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U airflow -d airflow"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # Mục 1.2: Airflow 2.6 với LocalExecutor.
+  airflow-init:
+    image: medallion-airflow:1.3
+    build: ./airflow
+    container_name: medallion-airflow-init
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment: &airflow-env
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:airflow@postgres/airflow
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      AIRFLOW__WEBSERVER__SECRET_KEY: poc-local-secret-change-me
+      AIRFLOW_UID: "50000"
+    volumes: &airflow-volumes
+      - ../dags:/opt/airflow/dags
+      - ../jobs:/opt/airflow/jobs
+      - airflow_logs:/opt/airflow/logs
+    command: >
+      bash -c "airflow db init &&
+      airflow users create --username admin --password admin --firstname Admin --lastname PoC --role Admin --email admin@example.com"
+    restart: "no"
+
+  airflow-webserver:
+    image: medallion-airflow:1.3
+    build: ./airflow
+    container_name: medallion-airflow-webserver
+    depends_on:
+      postgres:
+        condition: service_healthy
+      airflow-init:
+        condition: service_completed_successfully
+    environment: *airflow-env
+    volumes: *airflow-volumes
+    ports:
+      - "8080:8080"
+    command: webserver
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+    restart: unless-stopped
+
+  airflow-scheduler:
+    image: medallion-airflow:1.3
+    build: ./airflow
+    container_name: medallion-airflow-scheduler
+    depends_on:
+      postgres:
+        condition: service_healthy
+      airflow-init:
+        condition: service_completed_successfully
+    environment: *airflow-env
+    volumes: *airflow-volumes
+    command: scheduler
+    restart: unless-stopped
+
+volumes:
+  minio_data:
+  pg_data:
+  airflow_logs:

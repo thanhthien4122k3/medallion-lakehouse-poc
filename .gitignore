@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+
+# Dữ liệu và volume (không đưa dữ liệu lên git)
+data/
+landing/
+*.parquet
+*.csv
+
+# Dữ liệu sinh ra và log
+logs/
+.env
+
+# IDE
+.vscode/
+.idea/
