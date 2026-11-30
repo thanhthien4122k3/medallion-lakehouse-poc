@@ -62,6 +62,15 @@ services:
       AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:airflow@postgres/airflow
       AIRFLOW__CORE__LOAD_EXAMPLES: "false"
       AIRFLOW__WEBSERVER__SECRET_KEY: poc-local-secret-change-me
+      # Quét thư mục DAG mỗi 30 giây (mặc định 300) để DAG mới hiện ngay, không cần restart.
+      AIRFLOW__SCHEDULER__DAG_DIR_LIST_INTERVAL: "30"
+      # Mục 3.3: khóa AES-256 và salt cho mã hóa PII, đọc từ infra/.env (không commit).
+      PII_AES_KEY_B64: ${PII_AES_KEY_B64:-}
+      PII_HASH_SALT: ${PII_HASH_SALT:-}
+      # Mục 3.8: job Spark truy cập MinIO bằng tài khoản pipeline_svc (tạo bởi
+      # infra/minio/setup_iam.py). Chưa chạy setup thì dùng tạm tài khoản root.
+      S3_ACCESS_KEY: ${PIPELINE_S3_USER:-minioadmin}
+      S3_SECRET_KEY: ${PIPELINE_S3_SECRET:-minioadmin123}
       AIRFLOW_UID: "50000"
     volumes: &airflow-volumes
       - ../dags:/opt/airflow/dags

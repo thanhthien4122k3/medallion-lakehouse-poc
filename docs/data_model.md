@@ -57,7 +57,7 @@ erDiagram
 | `national_id` | string | | có | có | Số CMND/CCCD mô phỏng (9 hoặc 12 chữ số) |
 | `date_of_birth` | date | | có | không | Ngày sinh |
 | `gender` | string | | không | không | `M`, `F`, `O` |
-| `phone` | string | | không | có | Số điện thoại mô phỏng |
+| `phone` | string | | có | có | Số điện thoại mô phỏng (10 chữ số, bắt đầu bằng 0) |
 | `address` | string | | không | có | Địa chỉ |
 | `segment` | string | | có | không | `retail`, `sme`, `corporate` |
 | `created_at` | timestamp | | có | không | Thời điểm tạo |
@@ -99,9 +99,154 @@ erDiagram
 - `transaction.txn_id` là khóa chính; mỗi giao dịch thuộc đúng một tài khoản (`account_id`).
 - Khóa liên kết dùng xuyên suốt pipeline: `customer_id` nối khách hàng với tài khoản, `account_id` nối tài khoản với giao dịch.
 
-## Liên hệ với các mục sau
+## Quy tắc chất lượng ở lớp Silver (mục 3.2)
 
-- **Lớp Silver (mục 3.3):** các cột đánh dấu PII (`full_name`, `national_id`, `phone`, `address`, `account_number`) được mã hóa AES-256 bằng UDF Spark.
-- **Lớp Silver (mục 3.4):** `is_deleted` được dùng cho yêu cầu xóa theo quyền được lãng quên.
-- **Lớp Gold (mục 3.5):** NII được tính từ `txn_type` thuộc `interest_income` và `interest_expense`, tổng hợp theo ngày, và các chỉ tiêu lũy kế MTD, QTD, YTD được tính từ kết quả này.
-- **Dữ liệu lỗi có kiểm soát (mục 2.3):** các loại lỗi cài vào gồm giá trị null, bản ghi trùng `customer_id` hoặc `txn_id`, và sai kiểu hoặc định dạng (ví dụ `national_id` có ký tự chữ, `txn_ts` sai định dạng).
+Quy tắc được định nghĩa trong `jobs/silver_rules.py` và áp dụng theo thứ tự:
+
+1. **Loại trùng** theo khóa chính. Giữ bản có `updated_at` mới nhất (với `transaction` là `ingest_ts`); các bản còn lại mang mã `duplicate:<khóa>`.
+2. **Bắt buộc:** cột ở cột "Bắt buộc = có" không được rỗng, mã `null:<cột>`.
+3. **Định dạng:** kiểm tra bằng regex trước khi ép kiểu, mã `format:<cột>`.
+4. **Miền giá trị:** cột liệt kê giá trị phải thuộc tập cho trước, mã `domain:<cột>`.
+5. **Khoảng giá trị:** số tiền không âm, lãi suất trong [0, 1], mã `range:<cột>`.
+
+| Bảng | Định dạng | Miền giá trị | Khoảng |
+|---|---|---|---|
+| customer | `customer_id` = `C`+8 số; `national_id` 9 hoặc 12 số; `phone` 10 số bắt đầu 0; ngày `yyyy-MM-dd`; thời điểm `yyyy-MM-dd HH:mm:ss` | `gender` ∈ {M, F, O}; `segment` ∈ {retail, sme, corporate}; `is_deleted` ∈ {true, false} | |
+| account | `account_id` = `A`+10 số; `account_number` 10 số; số thập phân cho `principal_amount`, `interest_rate`; `currency` 3 chữ in hoa | `account_type` ∈ {deposit, loan}; `status` ∈ {active, closed} | `principal_amount` ≥ 0; `interest_rate` ∈ [0, 1] |
+| transaction | `txn_id` = `T`+12 số; `txn_ts` = `yyyy-MM-dd HH:mm:ss`; `amount` là số thập phân | `txn_type` ∈ 7 loại ở trên; `channel` ∈ {branch, mobile, internet, atm} | `amount` ≥ 0 |
+
+Dòng vi phạm ít nhất một quy tắc được chuyển vào `silver/<quy mô>/quarantine/<bảng>`, giữ nguyên giá trị gốc dạng chuỗi kèm mảng mã lỗi `dq_reasons`. Bản trùng chỉ mang mã `duplicate`, để mỗi bản ghi lỗi được đếm đúng một lần. Dòng hợp lệ được ép kiểu và ghi vào `silver/<quy mô>/<bảng>`. Số dòng lỗi theo từng quy tắc được ghi vào `silver/<quy mô>/dq_metrics`.
+
+Khi đối chiếu với ground truth của mục 2.3: mã `null` ứng với loại null, `duplicate` với trùng lặp, còn `format`, `domain` và `range` cùng ứng với loại sai kiểu/định dạng.
+
+## Khóa ngoại và bảng liên kết (mục 3.3)
+
+- `account.customer_id` phải tồn tại trong dữ liệu nguồn của `customer`, và `transaction.account_id` phải tồn tại trong dữ liệu nguồn của `account`. Không tồn tại thì dòng con vào quarantine với mã `fk:<cột>`.
+- Nếu khóa cha có trong nguồn nhưng bản ghi cha bị quarantine (ví dụ khách hàng thiếu số điện thoại), dòng con **vẫn giữ trong Silver**. Số lượng được ghi vào `dq_metrics` với mã cảnh báo `warn_parent_quarantined:<cột>`. Lý do: loại theo dây chuyền sẽ làm mất tài khoản và giao dịch có thật chỉ vì lỗi thuộc tính của bản ghi cha, làm sai chỉ số ở lớp Gold.
+- `silver/<quy mô>/customer_account`: bảng liên kết tài khoản với khách hàng hợp lệ (`account_id`, `customer_id`, `account_type`, `status`, `open_date`, `segment`), mỗi `account_id` xuất hiện đúng một lần.
+
+## Mã hóa dữ liệu cá nhân (mục 3.3)
+
+| Bảng | Cột mã hóa | Cột bổ sung |
+|---|---|---|
+| customer | `full_name`, `national_id`, `phone`, `address` | `national_id_hash` = SHA-256(salt + `national_id`) |
+| account | `account_number` | |
+
+- Thuật toán: AES-256-GCM qua hàm `aes_encrypt` có sẵn của Spark SQL (chạy trong JVM, không cần UDF Python). GCM sinh IV ngẫu nhiên cho từng giá trị, nên cùng một giá trị gốc cho bản mã khác nhau. Bản mã lưu dạng base64, tên cột giữ nguyên.
+- `national_id_hash` cho phép tìm kiếm hoặc so khớp khách hàng mà không cần giải mã.
+- Áp dụng cho cả bảng Silver và bảng quarantine.
+- Khóa 32 byte và salt đọc từ biến môi trường `PII_AES_KEY_B64`, `PII_HASH_SALT`, đặt trong `infra/.env` (không commit; mẫu ở `infra/.env.example`). Mất khóa thì không giải mã được.
+- Giới hạn của PoC: khóa được truyền vào biểu thức Spark nên có thể hiện trong kế hoạch truy vấn trên Spark UI. Môi trường thật nên dùng KMS hoặc secret manager. Lớp Bronze vẫn chứa PII dạng rõ, được bảo vệ bằng phân quyền theo lớp ở mục 3.8.
+- Đề cương ghi "mã hóa bằng UDF trong Spark"; PoC dùng hàm có sẵn `aes_encrypt` vì cùng thuật toán AES-256 nhưng không phải chuyển dữ liệu qua lại giữa JVM và Python.
+
+## Ghi Silver bằng MERGE (mục 3.4)
+
+`jobs/silver_clean.py` ghi các bảng Silver bằng Delta MERGE theo khóa chính:
+
+| Bảng | Khi khóa đã có | Khi khóa chưa có |
+|---|---|---|
+| customer | Cập nhật nếu `updated_at` mới hơn và khách hàng chưa bị xóa (`is_deleted = false`) | Thêm mới |
+| account | Cập nhật nếu `updated_at` mới hơn; bỏ qua tài khoản của khách hàng đã xóa | Thêm mới (trừ tài khoản của khách hàng đã xóa) |
+| transaction | Không làm gì (giao dịch không thay đổi sau khi ghi nhận) | Thêm mới |
+
+- Chạy lại cùng một batch không tạo bản trùng và không cập nhật dòng nào.
+- Kiểm tra khóa ngoại chấp nhận khóa cha có trong batch hoặc đã có trong Silver, nên batch sau có thể tham chiếu bản ghi của batch trước.
+- Kiểm tra bảo toàn tính theo batch: số dòng của batch = số dòng hợp lệ + số dòng quarantine.
+- `--full-refresh`: ghi đè toàn bộ Silver từ một batch Bronze (dựng lại từ đầu).
+
+## Xóa dữ liệu cá nhân theo yêu cầu (mục 3.4)
+
+`jobs/silver_forget.py` (DAG `silver_forget`) nhận danh sách `customer_id`, người yêu cầu và lý do:
+
+1. MERGE vào `silver/<quy mô>/customer`: `is_deleted = true`, đặt `null` cho `full_name`, `national_id`, `phone`, `address`, `national_id_hash`, cập nhật `updated_at`.
+2. Đặt `null` cho `account_number` của các tài khoản thuộc khách hàng.
+3. Xóa dòng của khách hàng trong `quarantine/customer`, đặt `null` cho `account_number` trong `quarantine/account`.
+4. Ghi vào `silver/<quy mô>/erasure_audit`: `request_id`, `customer_id`, `requested_by`, `reason`, `requested_ts`, `executed_ts`, số dòng bị ảnh hưởng, phiên bản Delta trước và sau khi xóa.
+
+- Giao dịch không chứa PII nên được giữ, để chỉ số tổng hợp ở Gold không bị sai.
+- `silver_clean` không ghi lại khách hàng đã xóa khi chạy lại từ Bronze.
+- Giới hạn của PoC: các phiên bản Delta cũ (Time Travel) vẫn còn PII đã mã hóa, và lớp Bronze vẫn còn PII dạng rõ. Xóa hoàn toàn cần chạy `VACUUM` sau thời gian lưu giữ và xử lý cả Bronze; PoC không làm việc này để giữ khả năng Time Travel cho mục 5.5.
+
+## Lớp Gold: thu nhập lãi thuần (mục 3.5)
+
+`jobs/gold_nii.py` (DAG `gold_nii`) tính từ `silver/<quy mô>/transaction` và `silver/<quy mô>/customer_account`.
+
+| Chỉ tiêu | Cách tính |
+|---|---|
+| `interest_income` | Tổng `amount` của giao dịch `interest_income` trong ngày |
+| `interest_expense` | Tổng `amount` của giao dịch `interest_expense` trong ngày |
+| `nii` | `interest_income` − `interest_expense` |
+| `nii_mtd` | Tổng `nii` từ ngày đầu tháng đến hết ngày đó |
+| `nii_qtd` | Tổng `nii` từ ngày đầu quý đến hết ngày đó |
+| `nii_ytd` | Tổng `nii` từ ngày đầu năm đến hết ngày đó |
+
+- Ngày giao dịch lấy theo `txn_ts` ở múi giờ UTC. Lịch được lấp đủ mọi ngày trong khoảng dữ liệu, ngày không có giao dịch có `nii = 0` và lũy kế giữ nguyên.
+- Số tiền dùng kiểu `decimal(20,2)` để không sai số làm tròn.
+- Bảng `gold/<quy mô>/nii_daily`: toàn ngân hàng, mỗi ngày một dòng; kèm `year`, `quarter`, `month`, `nii_txn_count`, `computed_ts` và `silver_txn_version` (phiên bản Delta của Silver đã dùng, để truy vết).
+- Bảng `gold/<quy mô>/nii_daily_by_segment`: thêm cột `segment` (retail, sme, corporate). Giao dịch của tài khoản không gắn được khách hàng hợp lệ trong Silver vào nhóm `unknown`, để tổng các phân khúc luôn bằng tổng toàn ngân hàng.
+- Gold được tính lại hoàn toàn từ Silver mỗi lần chạy (ghi đè).
+- Job tự kiểm tra: lũy kế ở ngày cuối kỳ bằng tổng `nii` của kỳ; tổng theo phân khúc bằng tổng toàn ngân hàng từng ngày; tổng lãi thu, lãi chi khớp với tổng tính trực tiếp từ Silver. Đối chiếu với một cách tính độc lập trên mẫu là việc của mục 5.4.
+
+## Nhật ký kiểm toán job (mục 3.6)
+
+`jobs/lakehouse_audit.py` bọc ngoài các job `bronze_ingest`, `silver_clean`, `silver_forget`, `gold_nii`. Mỗi lần chạy ghi đúng một dòng vào `s3a://gold/audit_log` (Delta, chỉ thêm), kể cả khi job lỗi giữa chừng.
+
+| Cột | Ý nghĩa |
+|---|---|
+| `audit_id` | Mã duy nhất của lần chạy |
+| `job_name`, `scale`, `batch_id` | Job, quy mô, batch xử lý (với `gold_nii` là phiên bản Silver đã dùng; với `silver_forget` là mã yêu cầu xóa) |
+| `status` | `SUCCESS`: đạt; `CHECK_FAILED`: chạy xong nhưng kiểm tra dữ liệu không đạt; `FAILED`: lỗi giữa chừng |
+| `started_ts`, `finished_ts`, `duration_sec` | Thời điểm bắt đầu, kết thúc (UTC) và thời lượng |
+| `rows_read`, `rows_written` | Số dòng đọc vào và ghi ra |
+| `run_by`, `trigger_source` | Người/hệ thống chạy: `airflow` (kèm DAG và run), `jenkins` (kèm `BUILD_TAG`), `manual` (user@máy). Ghi đè được bằng biến `RUN_BY` |
+| `airflow_dag_id`, `airflow_run_id`, `airflow_task_id`, `airflow_try_number` | Ngữ cảnh Airflow khi chạy qua DAG |
+| `spark_master` | Chế độ Spark (`local[2]`, `spark://...`) |
+| `error_message` | Lỗi khi `status = FAILED` |
+| `details` | JSON chi tiết riêng của từng job (số dòng theo bảng, số dòng MERGE thêm/cập nhật...) |
+
+Số dòng đọc/ghi theo từng job:
+
+| Job | `rows_read` | `rows_written` |
+|---|---|---|
+| `bronze_ingest` | Số dòng nguồn (3 file) | Số dòng ghi vào Bronze cho batch |
+| `silver_clean` | Số dòng của batch Bronze | Số dòng hợp lệ + số dòng quarantine |
+| `silver_forget` | Số khách hàng yêu cầu xóa | Số dòng bị cập nhật hoặc xóa |
+| `gold_nii` | Số giao dịch trong Silver | Số dòng của hai bảng Gold |
+
+Bảng `erasure_audit` (mục 3.4) ghi chi tiết riêng cho từng yêu cầu xóa; `audit_log` ghi ở mức lần chạy job.
+
+## Phân quyền truy cập theo lớp dữ liệu (mục 3.8)
+
+Mô hình RBAC trên MinIO: mỗi vai trò là một nhóm, gắn một policy IAM (cú pháp S3); user được thêm vào nhóm. Cấu hình ở `infra/minio/iam_config.py`, policy sinh ra ở `infra/minio/policies/`.
+
+| Nhóm (vai trò) | landing | bronze | silver | gold | User mẫu |
+|---|---|---|---|---|---|
+| data-ingestion | đọc/ghi | đọc/ghi | – | – | `ingest_user` |
+| data-governance | đọc | đọc/ghi | đọc | đọc | `gov_user` |
+| data-engineer | đọc | đọc | đọc/ghi | đọc | `de_user` |
+| data-scientist | – | – | đọc | – | `ds_user` |
+| bi-analyst | – | – | – | đọc | `bi_user` |
+| risk-analyst | – | – | – | đọc | `risk_user` |
+| data-lead | – | – | đọc | đọc/ghi | `lead_user` |
+| pipeline-service | đọc/ghi | đọc/ghi | đọc/ghi | đọc/ghi | `pipeline_svc` |
+
+- `infra/minio/setup_iam.py` tạo policy, nhóm, user (chạy lại an toàn). Mật khẩu sinh ngẫu nhiên, lưu ở `infra/.env` (không commit).
+- `infra/minio/check_access.py` thử đọc (liệt kê) và ghi (tải lên rồi xóa object thử) của từng user trên từng bucket, so với bảng trên.
+- Các job Spark dùng tài khoản `pipeline_svc` thay cho tài khoản root (biến `S3_ACCESS_KEY`, `S3_SECRET_KEY` của Airflow lấy từ `PIPELINE_S3_USER`, `PIPELINE_S3_SECRET`).
+- So với đề cương (Apache Ranger, `GRANT SELECT` trên bảng): PoC phân quyền ở mức bucket của object storage, vì MinIO không có catalog bảng. Phân quyền mức bảng/cột cần thêm catalog (Unity Catalog, Ranger + Hive Metastore), là hướng mở rộng.
+- Lớp Bronze chứa PII dạng rõ, nên chỉ nhóm ingestion, governance, engineer (chỉ đọc) và pipeline truy cập được; Silver đã mã hóa PII.
+
+## Tóm tắt luồng dữ liệu
+
+| Bước | Job | Đầu vào | Đầu ra |
+|---|---|---|---|
+| Nạp thô (3.1) | `bronze_ingest.py` | `landing/<quy mô>/*.csv` | `bronze/<quy mô>/<bảng>`: mọi cột dạng chuỗi + `ingest_ts`, `source_file`, `batch_id` |
+| Làm sạch (3.2–3.4) | `silver_clean.py` | Một batch Bronze | `silver/<quy mô>/<bảng>` (đã ép kiểu, mã hóa PII, MERGE), `quarantine/*`, `customer_account`, `dq_metrics` |
+| Xóa theo yêu cầu (3.4) | `silver_forget.py` | Danh sách `customer_id` | Cập nhật Silver, `erasure_audit` |
+| Tổng hợp (3.5) | `gold_nii.py` | Silver | `gold/<quy mô>/nii_daily`, `nii_daily_by_segment` |
+| Kiểm toán (3.6) | mọi job trên | | `gold/audit_log` |
+| Điều phối (3.7) | DAG `medallion_pipeline` | | Bronze → Silver → Gold |
+
+## Ghi chú cho đối chiếu ground truth (mục 5.3)
+
+Ở bộ 1M, Bronze có 3.012 dòng `amount` rỗng và 251 dòng `phone` rỗng, nhiều hơn ground truth (3.000 và 250). Nguyên nhân: script cài lỗi chèn null trước rồi mới nhân bản dòng để tạo dữ liệu trùng, nên 12 giao dịch và 1 khách hàng đã rỗng bị nhân đôi. Silver loại trùng trước khi kiểm tra null, nên số lỗi bắt được về đúng 3.000 và 250. Khi đối chiếu, cần so ở lớp Silver/quarantine, không so số null thô ở Bronze.
