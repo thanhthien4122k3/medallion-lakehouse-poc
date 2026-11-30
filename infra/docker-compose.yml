@@ -107,7 +107,53 @@ services:
     command: scheduler
     restart: unless-stopped
 
+  # Mục 1.5: Spark Standalone (1 master + 1 worker), chỉ chạy khi bật profile "standalone":
+  #   docker compose -f infra/docker-compose.yml --profile standalone up -d
+  # Dùng lại image Airflow để driver (trong container Airflow) và executor có cùng
+  # phiên bản Spark, Python và bộ jar Delta/S3A. Spark master UI: http://localhost:8081
+  spark-master:
+    image: medallion-airflow:1.3
+    container_name: medallion-spark-master
+    profiles: ["standalone"]
+    entrypoint: ["/home/airflow/.local/lib/python3.10/site-packages/pyspark/bin/spark-class"]
+    command: ["org.apache.spark.deploy.master.Master", "--host", "spark-master", "--port", "7077", "--webui-port", "8081"]
+    ports:
+      - "8081:8081"
+    restart: unless-stopped
+
+  spark-worker:
+    image: medallion-airflow:1.3
+    container_name: medallion-spark-worker
+    profiles: ["standalone"]
+    depends_on:
+      - spark-master
+    entrypoint: ["/home/airflow/.local/lib/python3.10/site-packages/pyspark/bin/spark-class"]
+    command: ["org.apache.spark.deploy.worker.Worker", "spark://spark-master:7077", "--cores", "${SPARK_WORKER_CORES:-2}", "--memory", "${SPARK_WORKER_MEMORY:-2g}", "--webui-port", "8082"]
+    environment:
+      SPARK_WORKER_DIR: /tmp/spark-work
+    volumes:
+      - ../jobs:/opt/airflow/jobs
+    ports:
+      - "8082:8082"
+    restart: unless-stopped
+
+  # Mục 1.6: Jenkins (CI/CD), chỉ chạy khi bật profile "ci":
+  #   docker compose -f infra/docker-compose.yml --profile ci up -d
+  # UI: http://localhost:8090 (admin/admin, chỉ cho PoC local).
+  # Jenkins lưu trạng thái trong volume jenkins_home, không dùng PostgreSQL.
+  jenkins:
+    image: medallion-jenkins:1.6
+    build: ./jenkins
+    container_name: medallion-jenkins
+    profiles: ["ci"]
+    ports:
+      - "8090:8080"
+    volumes:
+      - jenkins_home:/var/jenkins_home
+    restart: unless-stopped
+
 volumes:
   minio_data:
   pg_data:
   airflow_logs:
+  jenkins_home:

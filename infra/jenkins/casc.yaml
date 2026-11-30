@@ -1,0 +1,46 @@
+# Cấu hình Jenkins (mục 1.6). Tài khoản admin/admin chỉ dùng cho PoC local.
+jenkins:
+  systemMessage: "medallion-lakehouse-poc CI (PoC)"
+  numExecutors: 2
+  securityRealm:
+    local:
+      allowsSignup: false
+      users:
+        - id: "admin"
+          password: "${JENKINS_ADMIN_PASSWORD:-admin}"
+  authorizationStrategy:
+    loggedInUsersCanDoAnything:
+      allowAnonymousRead: false
+
+jobs:
+  - script: |
+      // Job mẫu mục 1.6: clone repo từ GitHub và kiểm tra cấu trúc.
+      // Mục 4.2 sẽ thay bằng Jenkinsfile (lint -> test -> deploy).
+      pipelineJob('medallion-repo-smoke') {
+        description('Clone repo medallion-lakehouse-poc và kiểm tra cấu trúc thư mục (mục 1.6)')
+        definition {
+          cps {
+            sandbox(true)
+            script('''
+              pipeline {
+                agent any
+                stages {
+                  stage('Checkout') {
+                    steps {
+                      git url: 'https://github.com/thanhthien4122k3/medallion-lakehouse-poc.git', branch: 'main'
+                    }
+                  }
+                  stage('Inspect') {
+                    steps {
+                      sh 'git log -1 --oneline'
+                      sh 'ls -la'
+                      sh 'test -f infra/docker-compose.yml && test -d dags && test -d jobs && test -d data_gen'
+                      echo 'REPO_SMOKE_OK'
+                    }
+                  }
+                }
+              }
+            '''.stripIndent())
+          }
+        }
+      }
