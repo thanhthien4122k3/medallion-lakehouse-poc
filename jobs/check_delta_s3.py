@@ -1,6 +1,6 @@
 """Mục 1.4: ghi và đọc lại bảng Delta trên MinIO qua s3a.
 
-Ghi 10.000 dòng vào s3a://bronze/_smoke/delta_check, đọc lại và so khớp số dòng
+Ghi 10.000 dòng vào s3a://landing/_smoke/delta_check, đọc lại và so khớp số dòng
 và tổng giá trị. In dòng DELTA_OK nếu khớp, thoát với mã lỗi nếu không.
 """
 import os
@@ -12,7 +12,8 @@ from pyspark.sql import functions as F
 S3_ENDPOINT = os.getenv("S3_ENDPOINT", "http://minio:9000")
 S3_ACCESS_KEY = os.getenv("S3_ACCESS_KEY", "minioadmin")
 S3_SECRET_KEY = os.getenv("S3_SECRET_KEY", "minioadmin123")
-TARGET = os.getenv("DELTA_CHECK_PATH", "s3a://bronze/_smoke/delta_check")
+# Đặt ở landing/_smoke để không lẫn với bảng thật của các lớp bronze/silver/gold.
+TARGET = os.getenv("DELTA_CHECK_PATH", "s3a://landing/_smoke/delta_check")
 N_ROWS = 10_000
 
 
