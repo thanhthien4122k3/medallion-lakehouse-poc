@@ -91,7 +91,8 @@ def inject(src: Path, out: Path, seed: int) -> dict:
             for idx in picks:
                 original = list(rows[idx])
                 rows.append(list(original))
-                truth.append((table, original[key_idx], column, error_type, original[col_idx], "bản sao được thêm vào cuối file"))
+                truth.append((table, original[key_idx], column, error_type, original[col_idx],
+                              "bản sao được thêm vào cuối file"))
                 counts[(table, error_type)] += 1
             continue
 

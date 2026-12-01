@@ -2,3 +2,4 @@ configuration-as-code
 job-dsl
 git
 workflow-aggregator
+junit

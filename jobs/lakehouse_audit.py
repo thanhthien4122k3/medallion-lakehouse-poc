@@ -26,6 +26,7 @@ import traceback
 import uuid
 from contextlib import contextmanager
 from datetime import datetime, timezone
+from pathlib import Path
 
 from pyspark.sql import SparkSession
 
@@ -36,8 +37,24 @@ AUDIT_SCHEMA = (
     "started_ts timestamp, finished_ts timestamp, duration_sec double, "
     "rows_read long, rows_written long, run_by string, trigger_source string, "
     "airflow_dag_id string, airflow_run_id string, airflow_task_id string, airflow_try_number string, "
-    "spark_master string, error_message string, details string"
+    "spark_master string, error_message string, details string, code_version string"
 )
+
+# Mục 4.3: ci/deploy.sh ghi DEPLOYED_VERSION.txt cạnh các job; đọc lại để mỗi dòng audit
+# cho biết job đã chạy bằng phiên bản code nào.
+VERSION_FILE = Path(__file__).resolve().parent / "DEPLOYED_VERSION.txt"
+
+
+def read_code_version(path: Path = None) -> str:
+    """Phiên bản code đang chạy (theo lần deploy gần nhất); 'undeployed' nếu không có file."""
+    path = path or VERSION_FILE
+    try:
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if line.startswith("version="):
+                return line.split("=", 1)[1].strip()
+    except OSError:
+        pass
+    return "undeployed"
 
 
 def _now() -> datetime:
@@ -73,6 +90,9 @@ class JobAudit:
         self.details = {}
         self.error_message = None
         self.started_ts = _now()
+        # Đọc phiên bản lúc job BẮT ĐẦU: nếu có deploy mới trong lúc job đang chạy,
+        # job vẫn đang dùng code đã nạp từ trước, nên phải ghi phiên bản cũ.
+        self.code_version = read_code_version()
 
     def update(self, **fields) -> None:
         for key, value in fields.items():
@@ -91,12 +111,15 @@ class JobAudit:
             os.getenv("AIRFLOW_CTX_TASK_ID"), os.getenv("AIRFLOW_CTX_TRY_NUMBER"),
             spark.sparkContext.master, self.error_message,
             json.dumps(self.details, ensure_ascii=False, default=str),
+            self.code_version,
         )
 
 
 def write_audit(spark: SparkSession, audit: JobAudit) -> None:
     row = audit.to_row(spark)
-    spark.createDataFrame([row], AUDIT_SCHEMA).write.format("delta").mode("append").save(AUDIT_PATH)
+    # mergeSchema: bảng audit tạo trước mục 4.3 chưa có cột code_version.
+    (spark.createDataFrame([row], AUDIT_SCHEMA).write.format("delta").mode("append")
+     .option("mergeSchema", "true").save(AUDIT_PATH))
     print(f"AUDIT_WRITTEN audit_id={audit.audit_id} job={audit.job_name} status={audit.status} path={AUDIT_PATH}")
 
 

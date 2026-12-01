@@ -14,7 +14,6 @@ Ví dụ:
     python data_gen/build_landing.py --scales 1M --no-upload
 """
 import argparse
-import json
 import shutil
 import subprocess
 import sys

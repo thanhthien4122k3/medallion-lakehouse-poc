@@ -45,7 +45,9 @@ CITIES = ["Hà Nội", "TP. Hồ Chí Minh", "Đà Nẵng", "Hải Phòng", "C�
 
 START_DATE = date(2024, 1, 1)
 END_DATE = date(2026, 6, 30)
-DATE_SPAN_SECONDS = int((datetime.combine(END_DATE, datetime.min.time()) - datetime.combine(START_DATE, datetime.min.time())).total_seconds())
+_START_DT = datetime.combine(START_DATE, datetime.min.time())
+_END_DT = datetime.combine(END_DATE, datetime.min.time())
+DATE_SPAN_SECONDS = int((_END_DT - _START_DT).total_seconds())
 
 
 def random_date(rng: random.Random) -> date:
