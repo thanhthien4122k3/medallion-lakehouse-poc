@@ -48,7 +48,7 @@ def main() -> int:
         print(f"{user:14s} {group:17s} " + " ".join(cells))
 
     bi_bronze = "-" if ACCESS["bi-analyst"].get("bronze") is None else "?"
-    print(f"\nKý hiệu: rw đọc/ghi, r chỉ đọc, - không truy cập, !! lệch so với kỳ vọng.")
+    print("\nKý hiệu: rw đọc/ghi, r chỉ đọc, - không truy cập, !! lệch so với kỳ vọng.")
     print(f"ACCESS_{'OK' if mismatches == 0 else 'MISMATCH'} mismatches={mismatches} "
           f"bi_user_on_bronze_expected={bi_bronze}")
     return 0 if mismatches == 0 else 1

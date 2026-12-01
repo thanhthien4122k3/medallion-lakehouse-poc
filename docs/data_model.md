@@ -203,6 +203,7 @@ Khi đối chiếu với ground truth của mục 2.3: mã `null` ứng với lo
 | `spark_master` | Chế độ Spark (`local[2]`, `spark://...`) |
 | `error_message` | Lỗi khi `status = FAILED` |
 | `details` | JSON chi tiết riêng của từng job (số dòng theo bảng, số dòng MERGE thêm/cập nhật...) |
+| `code_version` | Phiên bản code đã deploy mà job dùng, đọc từ `DEPLOYED_VERSION.txt` lúc job bắt đầu (mục 4.3) |
 
 Số dòng đọc/ghi theo từng job:
 

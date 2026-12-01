@@ -42,7 +42,8 @@ sparseVhd=true
 | Apache Spark | 3.4.1 | PySpark 3.4.1 trong image Airflow | Chạy `local[*]` hoặc Standalone |
 | Delta Lake | 2.4.0 | `delta-core_2.12-2.4.0.jar`, `delta-storage-2.4.0.jar`, `delta-spark` 2.4.0 | |
 | Hadoop S3A | 3.3.4 | `hadoop-aws-3.3.4.jar`, `aws-java-sdk-bundle-1.12.262.jar` | Khớp với Hadoop 3.3.4 đi kèm Spark 3.4.1 |
-| Jenkins | 2.541.3 LTS (JDK 17.0.18) | `medallion-jenkins:1.6` (build từ `jenkins/jenkins:2.541.3-lts-jdk17`) | Plugin hiện hành yêu cầu core >= 2.528.1 |
+| Jenkins | 2.541.3 LTS (JDK 17.0.18) | `medallion-jenkins:4.2` (build từ `jenkins/jenkins:2.541.3-lts-jdk17`, thêm Docker CLI 27.3.1) | Plugin hiện hành yêu cầu core >= 2.528.1 |
+| Công cụ test | pytest 8.3.3, flake8 7.1.1 | `medallion-test:4.1` (build từ `medallion-airflow:1.3`) | Dùng cho mục 4.1, 4.2 |
 
 ## 4. Các dịch vụ và cổng
 

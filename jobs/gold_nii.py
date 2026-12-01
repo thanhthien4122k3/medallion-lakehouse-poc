@@ -40,6 +40,11 @@ NII_TYPES = ("interest_income", "interest_expense")
 MONEY = "decimal(20,2)"
 
 
+def sum_of_type(txn_type: str):
+    """Tổng amount của các giao dịch thuộc một loại, kiểu tiền decimal(20,2)."""
+    return F.sum(F.when(F.col("txn_type") == txn_type, F.col("amount")).otherwise(0)).cast(MONEY)
+
+
 def daily_nii(txn: DataFrame, group_cols: list) -> DataFrame:
     """Tổng lãi thu, lãi chi và NII theo ngày (và theo các cột nhóm thêm)."""
     return (
@@ -47,8 +52,8 @@ def daily_nii(txn: DataFrame, group_cols: list) -> DataFrame:
         .withColumn("business_date", F.to_date("txn_ts"))
         .groupBy("business_date", *group_cols)
         .agg(
-            F.sum(F.when(F.col("txn_type") == "interest_income", F.col("amount")).otherwise(0)).cast(MONEY).alias("interest_income"),
-            F.sum(F.when(F.col("txn_type") == "interest_expense", F.col("amount")).otherwise(0)).cast(MONEY).alias("interest_expense"),
+            sum_of_type("interest_income").alias("interest_income"),
+            sum_of_type("interest_expense").alias("interest_expense"),
             F.count("*").alias("nii_txn_count"),
         )
     )
@@ -91,7 +96,8 @@ def check_cumulative(df: DataFrame, group_cols: list) -> dict:
     errors = {}
     for name, period in (("nii_mtd", ["year", "month"]), ("nii_qtd", ["year", "quarter"]), ("nii_ytd", ["year"])):
         keys = [*group_cols, *period]
-        last_day = df.groupBy(*keys).agg(F.max("business_date").alias("business_date"), F.sum("nii").alias("period_sum"))
+        last_day = df.groupBy(*keys).agg(F.max("business_date").alias("business_date"),
+                                         F.sum("nii").alias("period_sum"))
         joined = last_day.join(df.select(*keys, "business_date", name), on=[*keys, "business_date"])
         errors[name] = joined.filter(F.col(name) != F.col("period_sum")).count()
     return errors
@@ -116,7 +122,8 @@ def run(args, audit) -> int:
     link = spark.read.format("delta").load(f"s3a://silver/{scale}/customer_account").select("account_id", "segment")
     txn_seg = txn.join(link, on="account_id", how="left").withColumn("segment", F.coalesce("segment", F.lit("unknown")))
 
-    lineage = [F.lit(computed_ts).cast("timestamp").alias("computed_ts"), F.lit(silver_version).alias("silver_txn_version")]
+    lineage = [F.lit(computed_ts).cast("timestamp").alias("computed_ts"),
+               F.lit(silver_version).alias("silver_txn_version")]
 
     total = add_cumulative(fill_calendar(spark, daily_nii(txn, []), []), [])
     total = total.select("business_date", "year", "quarter", "month", "interest_income", "interest_expense",
@@ -140,11 +147,10 @@ def run(args, audit) -> int:
         .join(total_g.select("business_date", "nii"), on="business_date", how="full")
         .filter(F.coalesce(F.col("seg_nii"), F.lit(0)) != F.coalesce(F.col("nii"), F.lit(0))).count()
     )
-    direct = txn.groupBy().agg(
-        F.sum(F.when(F.col("txn_type") == "interest_income", F.col("amount")).otherwise(0)).cast(MONEY).alias("ii"),
-        F.sum(F.when(F.col("txn_type") == "interest_expense", F.col("amount")).otherwise(0)).cast(MONEY).alias("ie"),
-    ).first()
-    gold_sum = total_g.groupBy().agg(F.sum("interest_income").alias("ii"), F.sum("interest_expense").alias("ie")).first()
+    direct = txn.groupBy().agg(sum_of_type("interest_income").alias("ii"),
+                               sum_of_type("interest_expense").alias("ie")).first()
+    gold_sum = total_g.groupBy().agg(F.sum("interest_income").alias("ii"),
+                                     F.sum("interest_expense").alias("ie")).first()
     days = total_g.count()
     span = total_g.agg(F.min("business_date"), F.max("business_date")).first()
     segments = sorted(r[0] for r in seg_g.select("segment").distinct().collect())
@@ -169,6 +175,8 @@ def run(args, audit) -> int:
         rows_read=rows_read,
         rows_written=days + seg_rows,
         details={"nii_daily_rows": days, "nii_daily_by_segment_rows": seg_rows,
+                 "last_day": str(last["business_date"]), "nii_ytd_last_day": str(last["nii_ytd"]),
+                 "nii_mtd_last_day": str(last["nii_mtd"]),
                  "from": str(span[0]), "to": str(span[1]), "silver_txn_version": silver_version,
                  "cumulative_errors": cum_errors, "segment_vs_total_mismatch_days": seg_vs_total},
     )
