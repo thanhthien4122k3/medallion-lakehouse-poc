@@ -103,7 +103,7 @@ erDiagram
 
 Quy tắc được định nghĩa trong `jobs/silver_rules.py` và áp dụng theo thứ tự:
 
-1. **Loại trùng** theo khóa chính. Giữ bản có `updated_at` mới nhất (với `transaction` là `ingest_ts`); các bản còn lại mang mã `duplicate:<khóa>`.
+1. **Loại trùng** theo khóa chính. Bản được giữ: ưu tiên bản **hợp lệ**, sau đó bản có `updated_at` mới nhất (với `transaction` là `ingest_ts`). Các bản còn lại mang mã `duplicate:<khóa>`, kèm lỗi riêng của chính bản đó nếu có. Như vậy Silver nhận phiên bản hợp lệ mới nhất trong batch; khi các bản trùng khác nội dung (một sạch, một lỗi), bản sạch không bị mất (sửa ở mục 5.3).
 2. **Bắt buộc:** cột ở cột "Bắt buộc = có" không được rỗng, mã `null:<cột>`.
 3. **Định dạng:** kiểm tra bằng regex trước khi ép kiểu, mã `format:<cột>`.
 4. **Miền giá trị:** cột liệt kê giá trị phải thuộc tập cho trước, mã `domain:<cột>`.
@@ -115,7 +115,7 @@ Quy tắc được định nghĩa trong `jobs/silver_rules.py` và áp dụng th
 | account | `account_id` = `A`+10 số; `account_number` 10 số; số thập phân cho `principal_amount`, `interest_rate`; `currency` 3 chữ in hoa | `account_type` ∈ {deposit, loan}; `status` ∈ {active, closed} | `principal_amount` ≥ 0; `interest_rate` ∈ [0, 1] |
 | transaction | `txn_id` = `T`+12 số; `txn_ts` = `yyyy-MM-dd HH:mm:ss`; `amount` là số thập phân | `txn_type` ∈ 7 loại ở trên; `channel` ∈ {branch, mobile, internet, atm} | `amount` ≥ 0 |
 
-Dòng vi phạm ít nhất một quy tắc được chuyển vào `silver/<quy mô>/quarantine/<bảng>`, giữ nguyên giá trị gốc dạng chuỗi kèm mảng mã lỗi `dq_reasons`. Bản trùng chỉ mang mã `duplicate`, để mỗi bản ghi lỗi được đếm đúng một lần. Dòng hợp lệ được ép kiểu và ghi vào `silver/<quy mô>/<bảng>`. Số dòng lỗi theo từng quy tắc được ghi vào `silver/<quy mô>/dq_metrics`.
+Dòng vi phạm ít nhất một quy tắc được chuyển vào `silver/<quy mô>/quarantine/<bảng>`, giữ nguyên giá trị gốc dạng chuỗi kèm mảng mã lỗi `dq_reasons`. Mỗi dòng lỗi vào quarantine đúng một lần (`_total_quarantined` đếm theo dòng); một dòng có thể mang nhiều mã lỗi, nên số theo từng mã trong `dq_metrics` là số dòng vi phạm mã đó. Dòng hợp lệ được ép kiểu và ghi vào `silver/<quy mô>/<bảng>`. Số dòng lỗi theo từng quy tắc được ghi vào `silver/<quy mô>/dq_metrics`.
 
 Khi đối chiếu với ground truth của mục 2.3: mã `null` ứng với loại null, `duplicate` với trùng lặp, còn `format`, `domain` và `range` cùng ứng với loại sai kiểu/định dạng.
 
@@ -248,6 +248,78 @@ Mô hình RBAC trên MinIO: mỗi vai trò là một nhóm, gắn một policy I
 | Kiểm toán (3.6) | mọi job trên | | `gold/audit_log` |
 | Điều phối (3.7) | DAG `medallion_pipeline` | | Bronze → Silver → Gold |
 
-## Ghi chú cho đối chiếu ground truth (mục 5.3)
+## Kiểm chứng chất lượng so với ground truth (mục 5.3)
 
-Ở bộ 1M, Bronze có 3.012 dòng `amount` rỗng và 251 dòng `phone` rỗng, nhiều hơn ground truth (3.000 và 250). Nguyên nhân: script cài lỗi chèn null trước rồi mới nhân bản dòng để tạo dữ liệu trùng, nên 12 giao dịch và 1 khách hàng đã rỗng bị nhân đôi. Silver loại trùng trước khi kiểm tra null, nên số lỗi bắt được về đúng 3.000 và 250. Khi đối chiếu, cần so ở lớp Silver/quarantine, không so số null thô ở Bronze.
+Job `jobs/dq_verify.py` đối chiếu quarantine của một batch Silver với `landing/<quy mô>/ground_truth.csv`. So **theo từng lỗi** ở mức (bảng, khóa, loại lỗi, cột), không chỉ so tổng số lượng: lỗi đúng số lượng nhưng bắt nhầm dòng hoặc nhầm cột vẫn bị phát hiện.
+
+- TP: lỗi có trong ground truth và Silver bắt đúng khóa, đúng loại, đúng cột; FN: bỏ sót; FP: Silver gắn lỗi mà ground truth không có.
+- Tỷ lệ phát hiện (recall) = TP / (TP + FN); độ chính xác (precision) = TP / (TP + FP).
+- Ánh xạ mã lỗi: `null` → null, `duplicate` → duplicate, `format`/`domain`/`range` → format_type, `fk` → fk (không có trong ground truth, nên mọi dòng fk là FP).
+- Kết quả ghi vào `gold/<quy mô>/dq_verification` (Delta) và `results/dq_verification_<quy mô>.csv`. Job ghi audit và ở trạng thái CHECK_FAILED nếu có FN hoặc FP.
+
+```powershell
+spark-submit --master local[4] jobs/dq_verify.py --scale 1M --out-csv /results/dq_verification_1M.csv
+```
+
+Kết quả bộ 1M (02/12/2026, batch `bench_1M`, sau khi sửa loại trùng; 8.625 lỗi cài, 8.618 dòng quarantine vì 7 dòng mang hai lỗi):
+
+| Bảng | Loại lỗi | Cột | Cài | Silver bắt | TP | FN | FP | Recall | Precision |
+|---|---|---|---:|---:|---:|---:|---:|---:|---:|
+| customer | null | phone | 250 | 250 | 250 | 0 | 0 | 100% | 100% |
+| customer | duplicate | customer_id | 50 | 50 | 50 | 0 | 0 | 100% | 100% |
+| customer | format_type | national_id | 100 | 100 | 100 | 0 | 0 | 100% | 100% |
+| account | null | interest_rate | 225 | 225 | 225 | 0 | 0 | 100% | 100% |
+| transaction | null | amount | 3.000 | 3.000 | 3.000 | 0 | 0 | 100% | 100% |
+| transaction | duplicate | txn_id | 2.000 | 2.000 | 2.000 | 0 | 0 | 100% | 100% |
+| transaction | format_type | txn_ts | 2.000 | 2.000 | 2.000 | 0 | 0 | 100% | 100% |
+| transaction | format_type | amount | 1.000 | 1.000 | 1.000 | 0 | 0 | 100% | 100% |
+| **Tổng** | | | **8.625** | **8.625** | **8.625** | **0** | **0** | **100%** | **100%** |
+
+Theo loại lỗi: null 3.475/3.475, duplicate 2.050/2.050, format_type 3.100/3.100. Không có dòng `fk` nào: không bắt nhầm dòng con nào thành mồ côi.
+
+Cách hiểu kết quả và giới hạn:
+
+- 100% nghĩa là với **các loại lỗi đã cài**, quy tắc Silver bắt đủ và không bắt nhầm. Quy tắc được viết khi đã biết ba loại lỗi này, nên kết quả chứng minh quy tắc **được cài đặt đúng** trên dữ liệu lớn, không chứng minh bắt được loại lỗi chưa biết trước (ví dụ giá trị đúng định dạng nhưng sai nghiệp vụ, như số tiền bị nhân 10).
+- Bộ đối chiếu tự nó đã được kiểm thử (`tests/test_dq_verify.py`): bỏ sót, bắt sai cột hay bắt thừa đều làm recall/precision giảm như mong đợi.
+- Lỗi cài vào bản ghi đã bị nhân đôi vẫn khớp: 13 khóa vừa null vừa trùng (cả hai bản đều rỗng: bản giữ lại mang `null`, bản thừa mang `duplicate` + `null`), 7 khóa vừa trùng vừa sai định dạng.
+- **Phát hiện và sửa lỗi loại trùng:** ở lần đối chiếu đầu (cùng ngày, trước khi sửa), 7 giao dịch có hai bản cùng khóa nhưng khác nội dung: một bản sạch (bản sao tạo trước khi cài lỗi định dạng) và một bản sai `txn_ts`/`amount`, cùng `ingest_ts`. Quy tắc cũ chỉ sắp theo `ingest_ts` nên chọn bản giữ lại tùy ý; Spark đã giữ bản lỗi, nên bản lỗi vào quarantine vì sai định dạng, còn bản sạch vào quarantine vì trùng: 7 giao dịch có bản hợp lệ nhưng không có trong Silver. Đối chiếu ground truth khi đó vẫn đạt 100% vì cả hai lỗi đều được gắn mã, nên chỉ phát hiện được khi soi riêng các khóa mang hai lỗi và đối chiếu với bảng Silver hợp lệ. Đã sửa: ưu tiên bản hợp lệ khi loại trùng, bản trùng bị loại giữ thêm lỗi riêng của nó (`jobs/silver_rules.py`, test `test_duplicate_prefers_valid_copy_when_contents_differ`). Sau khi sửa: transaction hợp lệ 994.007 (trước 994.000), quarantine 7.993 (trước 8.000); đối chiếu vẫn 8.625/8.625, không FN, không FP; Gold vẫn đạt mọi kiểm tra.
+
+### Ghi chú: số null ở Bronze nhiều hơn ground truth
+
+
+Ở bộ 1M, Bronze có 3.012 dòng `amount` rỗng và 251 dòng `phone` rỗng, nhiều hơn ground truth (3.000 và 250). Nguyên nhân: script cài lỗi chèn null trước rồi mới nhân bản dòng để tạo dữ liệu trùng, nên 12 giao dịch và 1 khách hàng đã rỗng bị nhân đôi. Sau khi sửa loại trùng (mục 5.3), `dq_metrics` cũng báo 3.012 và 251 dòng vi phạm `null`, vì bản trùng bị loại vẫn mang lỗi riêng; số dòng quarantine không đổi. Ground truth ghi theo khóa (3.000 và 250 khóa), nên khi đối chiếu phải so theo khóa như `dq_verify.py`, không so số đếm thô.
+
+## Kiểm chứng độ chính xác lớp Gold bằng cách tính độc lập (mục 5.4)
+
+Script `bench/gold_reference.py` tính lại NII theo ngày và theo phân khúc bằng một con đường khác hẳn pipeline, rồi so với bảng Gold:
+
+| | Pipeline (Silver + Gold) | Cách tính tham chiếu |
+|---|---|---|
+| Công cụ | Spark SQL, Delta | Python thuần (module `csv`, `decimal`), không Spark |
+| Xác định bản ghi lỗi | Quy tắc regex/miền giá trị của Silver | Ground truth: một bản của khóa là lỗi nếu giá trị cột bị cài lỗi khác giá trị gốc |
+| Loại trùng | Window theo khóa, ưu tiên bản hợp lệ | Giữ bản sạch đầu tiên của mỗi khóa |
+| Phân khúc | Bảng `customer_account` | Tra trực tiếp giao dịch → tài khoản → khách hàng |
+| Lũy kế | Window function | Cộng dồn tuần tự theo lịch, reset đầu tháng/quý/năm |
+
+Mẫu đối chiếu là **toàn bộ** các ngày và mọi phân khúc, trên 7 cột `interest_income`, `interest_expense`, `nii`, `nii_mtd`, `nii_qtd`, `nii_ytd`, `nii_txn_count`; thiếu hoặc thừa dòng cũng tính là lệch.
+
+```powershell
+# landing/<quy mô> cần có bản local (tạo lại: python data_gen/build_landing.py --scales 1M --no-upload)
+spark-submit --master local[2] bench/gold_reference.py --scale 1M --landing /landing --results /results
+```
+
+Kết quả bộ 1M (02/12/2026, Gold tính từ batch `bench_1M` sau khi sửa loại trùng; landing local khớp SHA-256 với bản trên MinIO):
+
+| Chỉ tiêu | Giá trị |
+|---|---:|
+| Bản ghi sạch tham chiếu: khách hàng / tài khoản / giao dịch | 49.650 / 74.775 / 994.007 (trùng khớp số dòng Silver) |
+| Số ngày so sánh | 911 (01/01/2024 – 29/06/2026) |
+| Số dòng theo phân khúc | 3.644 (4 phân khúc gồm `unknown`) |
+| Số ô so sánh | 31.885 |
+| **Số ô lệch** | **0** |
+| Tổng lãi thu / lãi chi | 24.828.191.614.348,26 / 19.807.830.922.261,45 |
+| NII lũy kế năm tại 29/06/2026 | 976.322.010.238,41 |
+
+Kết quả ghi ở `results/gold_reference_1M_summary.csv`; `results/gold_reference_1M.csv` liệt kê từng ô lệch (hiện chỉ có tiêu đề). Bộ so sánh đã được kiểm thử với dữ liệu nhỏ (`tests/test_gold_reference.py`): lệch 0,01 ở một ô hoặc thiếu một ngày đều bị báo.
+
+Giới hạn: cách tính tham chiếu dùng ground truth để biết bản ghi nào lỗi, nên nó kiểm chứng phần tổng hợp Gold và việc Silver giữ đúng tập bản ghi sạch, với giả định dữ liệu nguồn sạch không có lỗi nào ngoài các lỗi đã cài.

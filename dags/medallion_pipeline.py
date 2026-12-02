@@ -6,6 +6,8 @@
   Mặc định batch_id lấy theo run_id; điền tham số batch_id để chạy lại một batch cũ
   (Bronze ghi đè phần của batch đó, Silver MERGE nên không tạo bản trùng).
 - Retry: mỗi task chạy lại tối đa 2 lần khi lỗi, cách nhau 1 phút; có timeout riêng.
+  Timeout đặt theo quy mô lớn nhất (10M, ước tính gấp ~10 lần 1M) nên rộng so với 1M; lỗi lưu trữ
+  được phát hiện nhanh nhờ cấu hình S3A trong lakehouse_common (mục 5.5), không dựa vào timeout.
 - max_active_runs=1: không cho hai lần chạy song song (tránh hết RAM trên máy PoC).
 - Log: log của từng task trên Airflow UI, và mỗi job ghi một dòng vào gold/audit_log
   kèm airflow_run_id để truy vết.

@@ -43,7 +43,7 @@ pipeline {
 
         stage('Lint') {
             steps {
-                inTestImage('flake8 jobs dags data_gen tests infra ci')
+                inTestImage('flake8 jobs dags data_gen tests infra ci bench')
             }
         }
 

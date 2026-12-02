@@ -17,3 +17,8 @@ logs/
 # IDE
 .vscode/
 .idea/
+
+# Kết quả benchmark (mục 5.1) được commit; log từng job thì không
+!results/*.csv
+!results/*/*.csv
+results/logs/

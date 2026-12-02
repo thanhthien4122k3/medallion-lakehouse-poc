@@ -109,25 +109,30 @@ def _blank(col: str) -> Column:
     return F.col(col).isNull() | (F.trim(F.col(col)) == "")
 
 
-def mark_duplicates(df: DataFrame, table: str) -> DataFrame:
+def mark_duplicates(df: DataFrame, table: str, has_error: Column = None) -> DataFrame:
     """Thêm cột _dup: True cho các bản trùng khóa ngoài bản được giữ lại.
 
-    Bản giữ lại là bản có order_by lớn nhất. Dòng có khóa rỗng không bị coi là trùng
-    (sẽ bị bắt bởi quy tắc null).
+    Bản giữ lại: ưu tiên bản hợp lệ (has_error = false), sau đó bản có order_by lớn nhất.
+    Nhờ vậy khi các bản trùng khác nội dung (một bản sạch, một bản lỗi), bản sạch được giữ
+    thay vì chọn ngẫu nhiên giữa các bản cùng order_by (mục 5.3). Với cập nhật trong cùng
+    batch, Silver nhận phiên bản hợp lệ mới nhất.
+    Dòng có khóa rỗng không bị coi là trùng (sẽ bị bắt bởi quy tắc null).
     """
     rule = RULES[table]
     key = rule["key"]
-    w = Window.partitionBy(key).orderBy(F.col(rule["order_by"]).desc_nulls_last(),
-                                        F.col("source_file"), F.col("batch_id"))
+    order = [F.col(rule["order_by"]).desc_nulls_last(), F.col("source_file"), F.col("batch_id")]
+    if has_error is not None:
+        order.insert(0, has_error.asc())
+    w = Window.partitionBy(key).orderBy(*order)
     return df.withColumn("_rn", F.row_number().over(w)).withColumn(
         "_dup", (~_blank(key)) & (F.col("_rn") > 1)
     ).drop("_rn")
 
 
 def reason_columns(table: str) -> list:
-    """Danh sách biểu thức trả về mã lỗi (hoặc null nếu dòng hợp lệ với quy tắc đó)."""
+    """Biểu thức mã lỗi của từng quy tắc (null nếu dòng đạt quy tắc đó), chưa gồm loại trùng."""
     rule = RULES[table]
-    checks = [F.when(F.col("_dup"), F.lit(f"duplicate:{rule['key']}"))]
+    checks = []
 
     for col in rule["required"]:
         checks.append(F.when(_blank(col), F.lit(f"null:{col}")))
@@ -146,12 +151,16 @@ def reason_columns(table: str) -> list:
 
 
 def apply_rules(df: DataFrame, table: str) -> DataFrame:
-    """Gắn cột dq_reasons (mảng mã lỗi, rỗng nếu hợp lệ). Bản trùng chỉ mang lỗi duplicate,
-    để mỗi bản ghi lỗi được tính đúng một lần theo nguyên nhân gốc."""
-    marked = mark_duplicates(df, table)
-    reasons = F.filter(F.array(*reason_columns(table)), lambda x: x.isNotNull())
-    dup_only = F.array(F.lit(f"duplicate:{RULES[table]['key']}"))
-    return marked.withColumn("dq_reasons", F.when(F.col("_dup"), dup_only).otherwise(reasons)).drop("_dup")
+    """Gắn cột dq_reasons (mảng mã lỗi, rỗng nếu hợp lệ).
+
+    Bản trùng bị loại mang mã duplicate:<khóa> đứng đầu, kèm các lỗi riêng của chính bản đó
+    (nếu có), để không mất thông tin khi bản trùng còn sai dữ liệu. Mỗi dòng vẫn chỉ vào
+    quarantine một lần; số dòng lỗi lấy theo số dòng quarantine, không theo số mã lỗi.
+    """
+    checked = df.withColumn("_base", F.filter(F.array(*reason_columns(table)), lambda x: x.isNotNull()))
+    marked = mark_duplicates(checked, table, has_error=F.size("_base") > 0)
+    dup = F.concat(F.array(F.lit(f"duplicate:{RULES[table]['key']}")), F.col("_base"))
+    return marked.withColumn("dq_reasons", F.when(F.col("_dup"), dup).otherwise(F.col("_base"))).drop("_dup", "_base")
 
 
 # Khóa ngoại (mục 3.3): bảng con -> (cột khóa ngoại, bảng cha).
