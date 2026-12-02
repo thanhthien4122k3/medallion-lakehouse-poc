@@ -1,0 +1,7 @@
+run_id,started_utc,scale,mode,rep,job,status,exit_code,wall_sec,audit_id,code_version,spark_master,cores,driver_memory,executor_memory,shuffle_partitions,host
+20261202T121406Z_1M_local2_r1_06ee,2026-12-02T12:14:06Z,1M,local[2],1,bronze_ingest,SUCCESS,0,90.6,c397028a55c642ff8d60bb46edf0b2c3,cf2bd1e01c92051ec1d1adc4fa4097d89a1dfbe8,local[2],2,2g,,16,medallion-bench
+20261202T121406Z_1M_local2_r1_06ee,2026-12-02T12:15:37Z,1M,local[2],1,silver_clean,SUCCESS,0,126.6,3a0a38f25045434b8783fd43882b343f,cf2bd1e01c92051ec1d1adc4fa4097d89a1dfbe8,local[2],2,3g,,16,medallion-bench
+20261202T121406Z_1M_local2_r1_06ee,2026-12-02T12:17:43Z,1M,local[2],1,gold_nii,SUCCESS,0,80.8,ec851bfaf28b4c458da5cb7931ebc094,cf2bd1e01c92051ec1d1adc4fa4097d89a1dfbe8,local[2],2,2g,,16,medallion-bench
+20261202T121909Z_1M_standalone_r1_70ea,2026-12-02T12:19:09Z,1M,standalone,1,bronze_ingest,SUCCESS,0,95.0,7a7f09c9fb894f0bbbd87c6caf0ea678,cf2bd1e01c92051ec1d1adc4fa4097d89a1dfbe8,spark://spark-master:7077,2,2g,1g,16,medallion-bench
+20261202T121909Z_1M_standalone_r1_70ea,2026-12-02T12:20:44Z,1M,standalone,1,silver_clean,SUCCESS,0,195.4,a5a0de651c7f49ee9ed6c2d1cb71c3bd,cf2bd1e01c92051ec1d1adc4fa4097d89a1dfbe8,spark://spark-master:7077,2,3g,1g,16,medallion-bench
+20261202T121909Z_1M_standalone_r1_70ea,2026-12-02T12:24:00Z,1M,standalone,1,gold_nii,SUCCESS,0,101.9,5429d9f18a3c448ab222b9627b41078f,cf2bd1e01c92051ec1d1adc4fa4097d89a1dfbe8,spark://spark-master:7077,2,2g,1g,16,medallion-bench

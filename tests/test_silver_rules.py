@@ -56,16 +56,41 @@ def test_valid_customer_has_no_reasons(spark):
     assert reasons_by(out, "customer_id") == {"C00000001": []}
 
 
-def test_duplicate_keeps_latest_and_marks_only_duplicate(spark):
+def test_duplicate_keeps_latest_and_keeps_own_errors(spark):
     rows = [
         customer(updated_at="2024-03-01 00:00:00", phone=None, full_name="ban cu"),  # bản cũ, còn thiếu phone
         customer(updated_at="2024-06-01 00:00:00", full_name="ban moi"),
+        customer(updated_at="2024-01-01 00:00:00", full_name="ban rat cu"),
     ]
     out = apply_rules(frame(spark, CUSTOMER_COLS, rows), "customer").collect()
     by_name = {r["full_name"]: r["dq_reasons"] for r in out}
     assert by_name["ban moi"] == []
-    # Bản trùng chỉ mang lỗi duplicate, không cộng thêm lỗi null, để mỗi bản ghi lỗi tính một lần.
-    assert by_name["ban cu"] == ["duplicate:customer_id"]
+    # Bản trùng mang duplicate đứng đầu, kèm lỗi riêng của nó (nếu có).
+    assert by_name["ban cu"] == ["duplicate:customer_id", "null:phone"]
+    assert by_name["ban rat cu"] == ["duplicate:customer_id"]
+
+
+def test_duplicate_prefers_valid_copy_when_contents_differ(spark):
+    # Hai bản cùng khóa, cùng ingest_ts (như dữ liệu cài lỗi ở mục 2.3): bản sạch phải được giữ,
+    # dù bản lỗi đứng trước trong dữ liệu.
+    rows = [txn(txn_ts="01/05/2024 10:00:00", description="ban loi"), txn(description="ban sach")]
+    for ordered in (rows, rows[::-1]):
+        out = apply_rules(frame(spark, TXN_COLS, ordered), "transaction").collect()
+        by_desc = {r["description"]: r["dq_reasons"] for r in out}
+        assert by_desc["ban sach"] == []
+        assert by_desc["ban loi"] == ["duplicate:txn_id", "format:txn_ts"]
+
+
+def test_duplicate_prefers_older_valid_version_over_newer_invalid(spark):
+    # Bản mới hơn bị lỗi: Silver giữ phiên bản hợp lệ mới nhất (giống MERGE giữ bản cũ khi bản mới lỗi).
+    rows = [
+        customer(updated_at="2024-06-01 00:00:00", phone="12", full_name="moi nhung loi"),
+        customer(updated_at="2024-03-01 00:00:00", full_name="cu hop le"),
+    ]
+    out = apply_rules(frame(spark, CUSTOMER_COLS, rows), "customer").collect()
+    by_name = {r["full_name"]: r["dq_reasons"] for r in out}
+    assert by_name["cu hop le"] == []
+    assert by_name["moi nhung loi"] == ["duplicate:customer_id", "format:phone"]
 
 
 def test_blank_key_is_not_treated_as_duplicate(spark):

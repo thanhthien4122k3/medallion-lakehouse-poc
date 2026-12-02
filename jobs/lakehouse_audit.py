@@ -17,11 +17,15 @@ Cách dùng trong job:
     Chạy tay: user và tên máy (container)
   Có thể ghi đè bằng biến môi trường RUN_BY.
 - Khối `with` dừng SparkSession sau khi ghi audit; job không cần gọi spark.stop().
+- Mục 5.5: khi job đã lỗi, việc ghi audit chỉ được chờ tối đa AUDIT_FAILURE_TIMEOUT_SEC giây
+  (mặc định 60). Ghi không được (ví dụ chính MinIO đang hỏng) thì in dòng AUDIT_FALLBACK dạng JSON
+  ra log của task (Airflow lưu log ngoài MinIO) rồi thoát với lỗi gốc, thay vì treo tiến trình.
 """
 import getpass
 import json
 import os
 import socket
+import threading
 import traceback
 import uuid
 from contextlib import contextmanager
@@ -31,6 +35,7 @@ from pathlib import Path
 from pyspark.sql import SparkSession
 
 AUDIT_PATH = os.getenv("AUDIT_LOG_PATH", "s3a://gold/audit_log")
+AUDIT_FAILURE_TIMEOUT_SEC = float(os.getenv("AUDIT_FAILURE_TIMEOUT_SEC", "60"))
 
 AUDIT_SCHEMA = (
     "audit_id string, job_name string, scale string, batch_id string, status string, "
@@ -123,6 +128,38 @@ def write_audit(spark: SparkSession, audit: JobAudit) -> None:
     print(f"AUDIT_WRITTEN audit_id={audit.audit_id} job={audit.job_name} status={audit.status} path={AUDIT_PATH}")
 
 
+def fallback_line(audit: JobAudit, reason: str) -> str:
+    """Bản audit dạng một dòng JSON để in ra log khi không ghi được vào audit_log."""
+    source, run_by = detect_runner()
+    record = {
+        "audit_id": audit.audit_id, "job_name": audit.job_name, "scale": audit.scale, "batch_id": audit.batch_id,
+        "status": audit.status, "started_ts": str(audit.started_ts), "finished_ts": str(_now()),
+        "run_by": run_by, "trigger_source": source, "airflow_run_id": os.getenv("AIRFLOW_CTX_DAG_RUN_ID"),
+        "airflow_task_id": os.getenv("AIRFLOW_CTX_TASK_ID"), "airflow_try_number": os.getenv("AIRFLOW_CTX_TRY_NUMBER"),
+        "error_message": audit.error_message, "code_version": audit.code_version, "audit_write_error": reason,
+    }
+    return "AUDIT_FALLBACK " + json.dumps(record, ensure_ascii=False, default=str)
+
+
+def write_with_timeout(spark: SparkSession, audit: JobAudit, timeout: float) -> str:
+    """Ghi audit trong luồng phụ, chờ tối đa timeout giây. Trả về '' nếu ghi xong, hoặc lý do thất bại."""
+    outcome = {}
+
+    def target():
+        try:
+            write_audit(spark, audit)
+            outcome["ok"] = True
+        except BaseException as exc:  # noqa: BLE001 - mọi lỗi ghi audit đều chuyển thành fallback
+            outcome["error"] = f"{type(exc).__name__}: {str(exc)[:300]}"
+
+    worker = threading.Thread(target=target, name="audit-writer", daemon=True)
+    worker.start()
+    worker.join(timeout)
+    if worker.is_alive():
+        return f"timeout sau {timeout:g}s"
+    return "" if outcome.get("ok") else outcome.get("error", "unknown")
+
+
 @contextmanager
 def audit_run(job_name: str, scale: str = None):
     audit = JobAudit(job_name, scale)
@@ -142,7 +179,19 @@ def audit_run(job_name: str, scale: str = None):
         from lakehouse_common import build_spark
 
         spark = SparkSession.getActiveSession() or build_spark(f"audit_{job_name}")
-        try:
-            write_audit(spark, audit)
-        finally:
-            spark.stop()
+        if audit.status == "FAILED":
+            # Job đã lỗi: không để việc ghi audit làm treo tiến trình (mục 5.5).
+            reason = write_with_timeout(spark, audit, AUDIT_FAILURE_TIMEOUT_SEC)
+            if reason:
+                print(fallback_line(audit, reason), flush=True)
+                try:
+                    spark.sparkContext.cancelAllJobs()
+                except Exception:  # noqa: BLE001
+                    pass
+            else:
+                spark.stop()
+        else:
+            try:
+                write_audit(spark, audit)
+            finally:
+                spark.stop()

@@ -16,10 +16,25 @@ S3_SECRET_KEY = os.getenv("S3_SECRET_KEY", "minioadmin123")
 TABLES = ("customer", "account", "transaction")
 SCALES = ("1M", "5M", "10M")
 
+# Mục 5.5: với cấu hình mặc định của S3A (hadoop-aws 3.3.4), khi MinIO mất kết nối mỗi thao tác
+# được thử lại nhiều tầng (SDK 20 lần x S3A 7 lần, timeout socket 200 giây), nên Spark mất khoảng
+# 9,5 phút mới báo lỗi. Giảm để job lỗi nhanh rồi để Airflow chạy lại (retry_delay 1 phút).
+# Vẫn giữ vài lần thử để chịu được gián đoạn mạng ngắn. Có thể ghi đè bằng biến môi trường.
+S3A_FAST_FAIL = {
+    "fs.s3a.attempts.maximum": os.getenv("S3A_ATTEMPTS_MAXIMUM", "3"),          # thử lại ở tầng AWS SDK
+    "fs.s3a.retry.limit": os.getenv("S3A_RETRY_LIMIT", "3"),                    # thử lại ở tầng S3A
+    "fs.s3a.retry.interval": os.getenv("S3A_RETRY_INTERVAL", "1s"),
+    "fs.s3a.connection.establish.timeout": os.getenv("S3A_CONNECT_TIMEOUT_MS", "5000"),
+    "fs.s3a.connection.timeout": os.getenv("S3A_SOCKET_TIMEOUT_MS", "60000"),   # chờ dữ liệu trên socket
+}
+
 
 def build_spark(app_name: str) -> SparkSession:
+    builder = SparkSession.builder.appName(app_name)
+    for key, value in S3A_FAST_FAIL.items():
+        builder = builder.config(f"spark.hadoop.{key}", value)
     spark = (
-        SparkSession.builder.appName(app_name)
+        builder
         .config("spark.sql.extensions", "io.delta.sql.DeltaSparkSessionExtension")
         .config("spark.sql.catalog.spark_catalog", "org.apache.spark.sql.delta.catalog.DeltaCatalog")
         .config("spark.hadoop.fs.s3a.endpoint", S3_ENDPOINT)
