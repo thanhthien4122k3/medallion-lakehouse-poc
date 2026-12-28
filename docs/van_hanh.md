@@ -37,6 +37,18 @@ python ci/verify_stack.py --e2e      # thêm: chạy pipeline 1M qua Airflow và
 
 Kết quả mỗi mục là `PASS`, `WARN` hoặc `FAIL`; dòng cuối `VERIFY_OK` hoặc `VERIFY_FAILED`. Nên chạy trước mỗi buổi demo.
 
+### Kết quả kiểm tra gần nhất (28/12/2026)
+
+Stack dựng lại từ đầu (container mới, giữ volume), code `f67fe7f` do Jenkins build #6 deploy:
+
+| Kiểm tra | Kết quả |
+|---|---|
+| `python ci/verify_stack.py` | `VERIFY_OK pass=10 warn=0 fail=0`: 7 container (healthy), 4 endpoint, cụm Spark 1 worker / 2 core, 9 DAG không lỗi import, Airflow chạy đúng commit HEAD, landing/1M đủ tệp, Jenkins build thành công |
+| Phân quyền MinIO (`infra/minio/check_access.py`) | `ACCESS_OK mismatches=0` (32/32 ô đúng ma trận) |
+| Pipeline qua Airflow, run `e2e_1M_20261228T145001Z` | `success`: Bronze 50.050 / 75.000 / 1.002.000 dòng; Silver hợp lệ 49.650 / 74.775 / 994.007, cách ly 400 / 225 / 7.993; MERGE thêm 0, cập nhật 0 (chạy lại không tạo bản trùng); Gold 911 ngày, mọi kiểm tra lũy kế đạt |
+| Xóa dữ liệu theo yêu cầu, run `forget_check_20261228T145419Z` | `success`: khách hàng `C00000123` được xóa PII (1 dòng khách hàng, 1 tài khoản), có ghi `erasure_audit` và `audit_log` |
+| Lint, unit test, kiểm tra DAG | flake8 sạch, 58 test đạt, `DAG_CHECK_OK dags=9` |
+
 ## 3. Chạy pipeline
 
 ```powershell

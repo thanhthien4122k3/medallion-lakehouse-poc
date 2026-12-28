@@ -85,7 +85,14 @@ Thời gian trung bình ± độ lệch chuẩn, n = 3, đơn vị giây:
 - Lần lặp đầu chậm hơn các lần sau, nhất là `local[2]` (262,5 s so với 223,2 và 226,2 s), nên độ lệch chuẩn của `local[2]` và `local[4]` lớn hơn.
 - Standalone với 2 core chậm hơn `local[2]` khoảng 17%. Nguyên nhân là chi phí phân tán: dữ liệu trao đổi qua mạng giữa driver và executor, executor chỉ có 1 GB RAM, và phải khởi động executor riêng. Ở quy mô một máy, Standalone không có lợi về tốc độ. Giá trị của nó là chứng minh pipeline chạy được trên cụm mà không phải sửa code.
 
-**Còn lại:** chạy ma trận cho bộ 5M và 10M khi chốt số liệu (cùng lệnh, `-Scales "5M,10M"`). Benchmark tự chạy cả Bronze → Silver → Gold nên không cần dựng lại Silver/Gold trước; chỉ cần landing 5M, 10M còn trong MinIO.
+**Quy mô 5M và 10M: không chạy (quyết định ngày 28/12/2026).** Máy thực nghiệm (16 GB RAM, Docker được cấp 10 GB) không đáp ứng được thời gian chạy và tải của ma trận 5M/10M. Lần thử sinh lại dữ liệu 5M ngày 28/12/2026 đã được dừng giữa chừng, chưa có dữ liệu nào tải lên MinIO. Vì vậy số liệu hiệu năng của đề án chỉ gồm bộ 1M ở trên; đánh giá khi dữ liệu tăng từ 1M lên 10M (đề cương mục 3.4) chưa thực hiện và được nêu là giới hạn.
+
+Nếu sau này có máy đủ tài nguyên, chạy lại bằng các lệnh sẵn có (dữ liệu sinh lại được từ seed):
+
+```powershell
+python data_gen/build_landing.py --scales 5M 10M --data-dir C:/medallion-data
+powershell -File bench/run_benchmark.ps1 -Scales "5M,10M" -Modes "local[8]" -Reps 2
+```
 
 ## Lưu ý
 
