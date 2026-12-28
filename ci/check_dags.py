@@ -12,7 +12,8 @@ os.environ.setdefault("AIRFLOW__CORE__LOAD_EXAMPLES", "False")
 
 from airflow.models import DagBag  # noqa: E402
 
-EXPECTED = {"medallion_pipeline", "bronze_ingest", "silver_clean", "silver_forget", "gold_nii"}
+EXPECTED = {"medallion_pipeline", "bronze_ingest", "silver_clean", "silver_forget", "gold_nii",
+            "lakehouse_maintenance"}
 
 
 def main() -> int:

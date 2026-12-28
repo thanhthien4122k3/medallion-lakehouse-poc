@@ -116,6 +116,13 @@ services:
     environment: *airflow-env
     volumes: *airflow-volumes
     command: scheduler
+    # Scheduler còn gửi heartbeat vào metadata DB trong 5 phút gần nhất thì healthy.
+    healthcheck:
+      test: ["CMD-SHELL", 'airflow jobs check --job-type SchedulerJob --hostname "$${HOSTNAME}"']
+      interval: 30s
+      timeout: 30s
+      retries: 5
+      start_period: 60s
     restart: unless-stopped
 
   # Mục 1.5: Spark Standalone (1 master + 1 worker), chỉ chạy khi bật profile "standalone":
@@ -130,6 +137,11 @@ services:
     command: ["org.apache.spark.deploy.master.Master", "--host", "spark-master", "--port", "7077", "--webui-port", "8081"]
     ports:
       - "8081:8081"
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "-o", "/dev/null", "http://localhost:8081"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
     restart: unless-stopped
 
   spark-worker:
@@ -165,6 +177,12 @@ services:
     volumes:
       - jenkins_home:/var/jenkins_home
       - /var/run/docker.sock:/var/run/docker.sock
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "-o", "/dev/null", "http://localhost:8080/login"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 120s
     restart: unless-stopped
 
 volumes:
