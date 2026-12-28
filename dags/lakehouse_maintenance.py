@@ -3,7 +3,8 @@
     delta_maintenance: OPTIMIZE + VACUUM (giữ 7 ngày) mọi bảng Delta đang có
     clean_airflow_logs: xóa log task Airflow cũ hơn 30 ngày
 
-Chạy lúc 02:00 sáng Chủ nhật (UTC), không chạy bù các tuần đã lỡ (catchup=False).
+DAG ở trạng thái TẠM DỪNG khi được deploy (is_paused_upon_creation=True): không tự chạy cho tới khi
+người vận hành bật trên giao diện Airflow. Khi bật: chạy 02:00 sáng Chủ nhật (UTC), không chạy bù (catchup=False).
 VACUUM giữ đủ 7 ngày nên chạy đồng thời với pipeline vẫn an toàn.
 """
 from datetime import datetime, timedelta
@@ -18,6 +19,7 @@ with DAG(
     schedule="0 2 * * 0",
     catchup=False,
     max_active_runs=1,
+    is_paused_upon_creation=True,
     default_args={"owner": "data-engineering", "retries": 1, "retry_delay": timedelta(minutes=5)},
     tags=["maintenance"],
 ) as dag:

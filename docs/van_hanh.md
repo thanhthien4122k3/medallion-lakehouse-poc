@@ -53,7 +53,7 @@ Hoặc trên giao diện Airflow: DAG `medallion_pipeline` → Trigger DAG w/ co
 
 ## 5. Bảo trì tự động
 
-DAG `lakehouse_maintenance` chạy 02:00 UTC mỗi Chủ nhật:
+DAG `lakehouse_maintenance` **mặc định tạm dừng**, chỉ chạy khi người vận hành bật trên giao diện Airflow. Khi bật, DAG chạy 02:00 UTC mỗi Chủ nhật:
 
 1. `delta_maintenance`: OPTIMIZE (gộp tệp nhỏ) các bảng Silver/Gold, rồi VACUUM mọi bảng Delta, giữ lại tệp của 7 ngày gần nhất (Time Travel trong 7 ngày vẫn dùng được).
 2. `clean_airflow_logs`: xóa log task Airflow cũ hơn 30 ngày.
