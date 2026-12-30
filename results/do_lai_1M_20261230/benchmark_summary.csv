@@ -1,0 +1,5 @@
+scale,mode,job,n,mean_sec,std_sec,min_sec,max_sec,failed
+1M,local[8],bronze_ingest,3,40.6,1.5,38.9,41.5,0
+1M,local[8],silver_clean,3,73.9,1.8,71.9,75.5,0
+1M,local[8],gold_nii,3,45.0,1.4,43.8,46.6,0
+1M,local[8],pipeline_total,3,159.5,2.2,157.2,161.5,0

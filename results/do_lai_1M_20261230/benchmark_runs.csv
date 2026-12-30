@@ -1,0 +1,10 @@
+run_id,started_utc,scale,mode,rep,job,status,exit_code,wall_sec,audit_id,code_version,spark_master,cores,driver_memory,executor_memory,shuffle_partitions,host
+20261230T021111Z_1M_local8_r1_fd8d,2026-12-30T02:11:11Z,1M,local[8],1,bronze_ingest,SUCCESS,0,38.9,c7971c9e6c9d4fc1861aa2d91a41f5e0,f67fe7f71b12d6ec8f2dd048ba5687b6fa6656af,local[8],8,2g,,16,medallion-bench
+20261230T021111Z_1M_local8_r1_fd8d,2026-12-30T02:11:50Z,1M,local[8],1,silver_clean,SUCCESS,0,74.2,05932d4e82d342e692f1feea36eb2fd8,f67fe7f71b12d6ec8f2dd048ba5687b6fa6656af,local[8],8,3g,,16,medallion-bench
+20261230T021111Z_1M_local8_r1_fd8d,2026-12-30T02:13:05Z,1M,local[8],1,gold_nii,SUCCESS,0,46.6,ef1782bfc15346b3b2609d68a92cccec,f67fe7f71b12d6ec8f2dd048ba5687b6fa6656af,local[8],8,2g,,16,medallion-bench
+20261230T021356Z_1M_local8_r2_4406,2026-12-30T02:13:56Z,1M,local[8],2,bronze_ingest,SUCCESS,0,41.5,c2badd74fb0d43d8a29b2ce0f47b12b7,f67fe7f71b12d6ec8f2dd048ba5687b6fa6656af,local[8],8,2g,,16,medallion-bench
+20261230T021356Z_1M_local8_r2_4406,2026-12-30T02:14:38Z,1M,local[8],2,silver_clean,SUCCESS,0,71.9,be6c989496954f35bb3974ef537d57e8,f67fe7f71b12d6ec8f2dd048ba5687b6fa6656af,local[8],8,3g,,16,medallion-bench
+20261230T021356Z_1M_local8_r2_4406,2026-12-30T02:15:50Z,1M,local[8],2,gold_nii,SUCCESS,0,43.8,37809e689bb045709052c811c9ab4826,f67fe7f71b12d6ec8f2dd048ba5687b6fa6656af,local[8],8,2g,,16,medallion-bench
+20261230T021638Z_1M_local8_r3_8d9b,2026-12-30T02:16:38Z,1M,local[8],3,bronze_ingest,SUCCESS,0,41.4,24126274b3bb4913b78e8cc90fb8d476,f67fe7f71b12d6ec8f2dd048ba5687b6fa6656af,local[8],8,2g,,16,medallion-bench
+20261230T021638Z_1M_local8_r3_8d9b,2026-12-30T02:17:20Z,1M,local[8],3,silver_clean,SUCCESS,0,75.5,01439de611874eeabbdb6d990e477543,f67fe7f71b12d6ec8f2dd048ba5687b6fa6656af,local[8],8,3g,,16,medallion-bench
+20261230T021638Z_1M_local8_r3_8d9b,2026-12-30T02:18:35Z,1M,local[8],3,gold_nii,SUCCESS,0,44.6,d32ad53d2dd74f0995e6adba20cf54e6,f67fe7f71b12d6ec8f2dd048ba5687b6fa6656af,local[8],8,2g,,16,medallion-bench
