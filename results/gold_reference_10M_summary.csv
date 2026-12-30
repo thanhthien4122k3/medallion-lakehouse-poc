@@ -1,0 +1,2 @@
+scale,clean_customers,clean_accounts,clean_transactions,days_compared,segment_rows_compared,cells_compared,mismatched_cells,last_day,ref_nii_ytd_last_day,ref_interest_income_total,ref_interest_expense_total
+10M,496501,747750,9940059,911,3644,31885,0,2026-06-29,9500020866527.78,248169844326599.88,198954103640307.61

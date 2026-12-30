@@ -1,0 +1,9 @@
+scale,batch_id,table,error_type,column,expected,detected,tp,fn,fp,recall,precision
+5M,bench_5M,account,null,interest_rate,1125,1125,1125,0,0,1.0,1.0
+5M,bench_5M,customer,duplicate,customer_id,250,250,250,0,0,1.0,1.0
+5M,bench_5M,customer,format_type,national_id,500,500,500,0,0,1.0,1.0
+5M,bench_5M,customer,null,phone,1250,1250,1250,0,0,1.0,1.0
+5M,bench_5M,transaction,duplicate,txn_id,10000,10000,10000,0,0,1.0,1.0
+5M,bench_5M,transaction,format_type,amount,5000,5000,5000,0,0,1.0,1.0
+5M,bench_5M,transaction,format_type,txn_ts,10000,10000,10000,0,0,1.0,1.0
+5M,bench_5M,transaction,null,amount,15000,15000,15000,0,0,1.0,1.0

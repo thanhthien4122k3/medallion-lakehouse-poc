@@ -24,6 +24,8 @@ def test_clean_records_uses_ground_truth_and_keeps_clean_duplicate():
     ]
     kept = gr.clean_records(rows, "transaction", truth)
     assert set(kept) == {"T1", "T3"} and kept["T1"]["amount"] == "10"
+    streamed = list(gr.clean_stream(rows, "transaction", truth))  # bản đọc dần cho kết quả giống hệt
+    assert streamed == list(kept.values())
 
 
 def test_cumulative_resets_by_month_quarter_year_and_fills_gaps():

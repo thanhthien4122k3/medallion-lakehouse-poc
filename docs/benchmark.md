@@ -100,7 +100,7 @@ Thời gian trung bình ± độ lệch chuẩn, đơn vị giây (1M lấy từ
 **Số dòng (lần chạy thứ 2 của mỗi quy mô):**
 - 5M: Bronze 250.250 / 375.000 / 5.010.000; Silver hợp lệ 248.250 / 373.875 / 4.970.035; quarantine 2.000 / 1.125 / 39.965; `customer_account` 371.292 dòng; Gold 911 ngày.
 - 10M: Bronze 500.500 / 750.000 / 10.020.000; Silver hợp lệ 496.501 / 747.750 / 9.940.059; quarantine 3.999 / 2.250 / 79.941; `customer_account` 742.590 dòng; Gold 911 ngày.
-- Chưa chạy `dq_verify` (5.3) và `gold_reference` (5.4) cho 5M/10M; độ đúng DQ và Gold chỉ được kiểm chứng đầy đủ ở 1M.
+- Kiểm chứng trên chính các batch này (xem `docs/data_model.md` mục 5.3, 5.4): DQ bắt đúng 43.125/43.125 (5M) và 86.250/86.250 (10M) lỗi, không bắt nhầm; Gold lệch 0/31.885 ô ở cả hai quy mô.
 
 **Nhận xét sơ bộ:**
 - Dữ liệu tăng 10 lần (1M lên 10M) nhưng thời gian cả pipeline chỉ tăng 1,4 lần. Ở 1M và 5M, chi phí cố định chiếm phần lớn: khởi động `spark-submit` và JVM (khoảng 6 giây mỗi job), đọc/ghi log giao dịch Delta trên MinIO, các bước `count()` kiểm tra.

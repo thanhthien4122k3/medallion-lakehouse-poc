@@ -60,6 +60,21 @@ def clean_records(rows, table: str, bad: dict) -> dict:
     return kept
 
 
+def clean_stream(rows, table: str, bad: dict):
+    """Như clean_records nhưng trả về dần từng bản ghi, chỉ giữ tập khóa đã gặp (đủ RAM cho 10M)."""
+    key = KEY[table]
+    seen = set()
+    for r in rows:
+        k = r[key]
+        if k in seen:
+            continue  # bản trùng thừa
+        errors = bad.get(table, {}).get(k, {})
+        if any(r[col] != original for col, original in errors.items()):
+            continue  # bản này mang lỗi đã cài
+        seen.add(k)
+        yield r
+
+
 def quarter(d: date) -> int:
     return (d.month - 1) // 3 + 1
 
@@ -88,14 +103,16 @@ def cumulative(daily: dict) -> dict:
     return out
 
 
-def reference(customers: dict, accounts: dict, txns: dict) -> tuple:
-    """(theo ngày, theo (ngày, phân khúc)) tính độc lập từ các bản ghi sạch."""
+def reference(customers: dict, accounts: dict, txns) -> tuple:
+    """(theo ngày, theo (ngày, phân khúc)) tính độc lập từ các bản ghi sạch.
+
+    txns: dict {khóa: bản ghi} hoặc một dãy bản ghi (ví dụ clean_stream)."""
     segment_of = {a: customers[r["customer_id"]]["segment"] for a, r in accounts.items()
                   if r["customer_id"] in customers}
     total = defaultdict(lambda: [ZERO, ZERO, 0])
     by_seg = defaultdict(lambda: defaultdict(lambda: [ZERO, ZERO, 0]))
     segments = set()
-    for t in txns.values():
+    for t in (txns.values() if isinstance(txns, dict) else txns):
         if t["txn_type"] not in NII_TYPES:
             continue
         d = date.fromisoformat(t["txn_ts"][:10])
@@ -161,7 +178,14 @@ def main() -> int:
     bad = load_truth(read_csv(landing / "ground_truth.csv"))
     customers = clean_records(read_csv(landing / "customer.csv"), "customer", bad)
     accounts = clean_records(read_csv(landing / "account.csv"), "account", bad)
-    txns = clean_records(read_csv(landing / "transaction.csv"), "transaction", bad)
+    txn_count = [0]
+
+    def counted(rows):
+        for r in rows:
+            txn_count[0] += 1
+            yield r
+
+    txns = counted(clean_stream(read_csv(landing / "transaction.csv"), "transaction", bad))
     ref_total, ref_seg = reference(customers, accounts, txns)
 
     sys.path.insert(0, "/opt/airflow/jobs")
@@ -180,7 +204,7 @@ def main() -> int:
     last = max(ref_total)
     summary = {
         "scale": args.scale, "clean_customers": len(customers), "clean_accounts": len(accounts),
-        "clean_transactions": len(txns), "days_compared": len(ref_total), "segment_rows_compared": len(ref_seg),
+        "clean_transactions": txn_count[0], "days_compared": len(ref_total), "segment_rows_compared": len(ref_seg),
         "cells_compared": (len(ref_total) + len(ref_seg)) * len(FIELDS), "mismatched_cells": len(diffs),
         "last_day": str(last[0]), "ref_nii_ytd_last_day": str(ref_total[last]["nii_ytd"]),
         "ref_interest_income_total": str(sum(v["interest_income"] for v in ref_total.values())),

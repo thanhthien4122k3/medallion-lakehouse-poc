@@ -277,6 +277,16 @@ Kết quả bộ 1M (02/12/2026, batch `bench_1M`, sau khi sửa loại trùng; 
 
 Theo loại lỗi: null 3.475/3.475, duplicate 2.050/2.050, format_type 3.100/3.100. Không có dòng `fk` nào: không bắt nhầm dòng con nào thành mồ côi.
 
+Kết quả 5M và 10M (30/12/2026, batch `bench_5M` và `bench_10M` của benchmark 5.2, code `f67fe7f`), cùng 8 nhóm (bảng, loại lỗi, cột) như trên, nhóm nào cũng 100%:
+
+| Quy mô | Lỗi cài | Silver bắt | TP | FN | FP | Dòng quarantine | Recall | Precision |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1M | 8.625 | 8.625 | 8.625 | 0 | 0 | 8.618 | 100% | 100% |
+| 5M | 43.125 | 43.125 | 43.125 | 0 | 0 | 43.090 | 100% | 100% |
+| 10M | 86.250 | 86.250 | 86.250 | 0 | 0 | 86.190 | 100% | 100% |
+
+Số dòng quarantine ít hơn số lỗi vì có dòng mang hai lỗi (vừa trùng vừa lỗi khác). Kết quả chi tiết: `results/dq_verification_5M.csv`, `results/dq_verification_10M.csv`.
+
 Cách hiểu kết quả và giới hạn:
 
 - 100% nghĩa là với **các loại lỗi đã cài**, quy tắc Silver bắt đủ và không bắt nhầm. Quy tắc được viết khi đã biết ba loại lỗi này, nên kết quả chứng minh quy tắc **được cài đặt đúng** trên dữ liệu lớn, không chứng minh bắt được loại lỗi chưa biết trước (ví dụ giá trị đúng định dạng nhưng sai nghiệp vụ, như số tiền bị nhân 10).
@@ -321,5 +331,18 @@ Kết quả bộ 1M (02/12/2026, Gold tính từ batch `bench_1M` sau khi sửa 
 | NII lũy kế năm tại 29/06/2026 | 976.322.010.238,41 |
 
 Kết quả ghi ở `results/gold_reference_1M_summary.csv`; `results/gold_reference_1M.csv` liệt kê từng ô lệch (hiện chỉ có tiêu đề). Bộ so sánh đã được kiểm thử với dữ liệu nhỏ (`tests/test_gold_reference.py`): lệch 0,01 ở một ô hoặc thiếu một ngày đều bị báo.
+
+Kết quả 5M và 10M (30/12/2026, Gold của batch `bench_5M` và `bench_10M`):
+
+| Chỉ tiêu | 5M | 10M |
+|---|---:|---:|
+| Bản ghi sạch tham chiếu: khách hàng / tài khoản / giao dịch | 248.250 / 373.875 / 4.970.035 | 496.501 / 747.750 / 9.940.059 |
+| Số ô so sánh | 31.885 | 31.885 |
+| **Số ô lệch** | **0** | **0** |
+| Tổng lãi thu | 124.222.760.498.451,26 | 248.169.844.326.599,88 |
+| Tổng lãi chi | 99.367.881.974.251,99 | 198.954.103.640.307,61 |
+| NII lũy kế năm tại 29/06/2026 | 4.662.409.952.212,07 | 9.500.020.866.527,78 |
+
+Số bản ghi sạch trùng khớp số dòng Silver hợp lệ ở cả hai quy mô. Để chạy được 10M trên máy 16 GB RAM, giao dịch được đọc và cộng dồn dần (`clean_stream`) thay vì giữ toàn bộ trong bộ nhớ: ở 1M, RAM đỉnh giảm từ khoảng 1.010 MB xuống 247 MB, kết quả không đổi (test `test_clean_records_uses_ground_truth_and_keeps_clean_duplicate` so hai cách).
 
 Giới hạn: cách tính tham chiếu dùng ground truth để biết bản ghi nào lỗi, nên nó kiểm chứng phần tổng hợp Gold và việc Silver giữ đúng tập bản ghi sạch, với giả định dữ liệu nguồn sạch không có lỗi nào ngoài các lỗi đã cài.
