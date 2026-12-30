@@ -85,9 +85,29 @@ Thời gian trung bình ± độ lệch chuẩn, n = 3, đơn vị giây:
 - Lần lặp đầu chậm hơn các lần sau, nhất là `local[2]` (262,5 s so với 223,2 và 226,2 s), nên độ lệch chuẩn của `local[2]` và `local[4]` lớn hơn.
 - Standalone với 2 core chậm hơn `local[2]` khoảng 17%. Nguyên nhân là chi phí phân tán: dữ liệu trao đổi qua mạng giữa driver và executor, executor chỉ có 1 GB RAM, và phải khởi động executor riêng. Ở quy mô một máy, Standalone không có lợi về tốc độ. Giá trị của nó là chứng minh pipeline chạy được trên cụm mà không phải sửa code.
 
-**Quy mô 5M và 10M: hoãn, dự kiến chạy sáng 29/12/2026.** Lần thử sinh lại dữ liệu 5M ngày 28/12/2026 đã được dừng giữa chừng, chưa có dữ liệu nào tải lên MinIO; số liệu hiệu năng hiện chỉ gồm bộ 1M ở trên.
+## Quy mô 5M và 10M (30/12/2026)
 
-Lệnh chạy (dữ liệu sinh lại được từ seed):
+Ma trận rút gọn: chỉ chế độ `local[8]` (nhanh nhất ở 1M), 2 lần lặp mỗi quy mô, chạy từ 01:26 đến 01:43 UTC, code version `f67fe7f`. Kết quả 4/4 lần chạy, 12/12 job thành công. Jenkins và cụm Spark tắt trong lúc đo. Dữ liệu sinh bằng seed 42: 5M có 43.125 lỗi cài, 10M có 86.250 lỗi cài.
+
+Thời gian trung bình ± độ lệch chuẩn, đơn vị giây (1M lấy từ ma trận 5.2, n = 3; 5M, 10M n = 2):
+
+| Quy mô | Tổng dòng đầu vào | Bronze | Silver | Gold | Cả pipeline | So với 1M | Dòng/giây |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 1M | 1.127.050 | 47,0 ± 1,3 | 92,3 ± 6,0 | 54,9 ± 1,7 | 194,3 ± 4,2 | 1,00× | ≈ 5.800 |
+| 5M | 5.635.250 | 46,0 ± 2,6 | 105,7 ± 9,6 | 45,0 ± 1,5 | 196,8 ± 13,7 | 1,01× | ≈ 28.600 |
+| 10M | 11.270.500 | 56,9 ± 8,2 | 167,2 ± 11,8 | 48,6 ± 1,6 | 272,8 ± 21,6 | 1,40× | ≈ 41.300 |
+
+**Số dòng (lần chạy thứ 2 của mỗi quy mô):**
+- 5M: Bronze 250.250 / 375.000 / 5.010.000; Silver hợp lệ 248.250 / 373.875 / 4.970.035; quarantine 2.000 / 1.125 / 39.965; `customer_account` 371.292 dòng; Gold 911 ngày.
+- 10M: Bronze 500.500 / 750.000 / 10.020.000; Silver hợp lệ 496.501 / 747.750 / 9.940.059; quarantine 3.999 / 2.250 / 79.941; `customer_account` 742.590 dòng; Gold 911 ngày.
+- Chưa chạy `dq_verify` (5.3) và `gold_reference` (5.4) cho 5M/10M; độ đúng DQ và Gold chỉ được kiểm chứng đầy đủ ở 1M.
+
+**Nhận xét sơ bộ:**
+- Dữ liệu tăng 10 lần (1M lên 10M) nhưng thời gian cả pipeline chỉ tăng 1,4 lần. Ở 1M và 5M, chi phí cố định chiếm phần lớn: khởi động `spark-submit` và JVM (khoảng 6 giây mỗi job), đọc/ghi log giao dịch Delta trên MinIO, các bước `count()` kiểm tra.
+- Silver là job tăng rõ nhất theo quy mô (92 lên 167 giây), vì có loại trùng, kiểm tra khóa ngoại và mã hóa PII trên toàn bộ dòng. Gold gần như không đổi, vì đầu ra chỉ có 911 ngày và đọc Silver đã lọc.
+- Ở cả ba quy mô, pipeline chạy hết trong khoảng 5 phút trên một máy 8 core, 10 GB RAM cho WSL; không job nào lỗi hay hết bộ nhớ.
+
+Lệnh đã chạy (dữ liệu sinh lại được từ seed):
 
 ```powershell
 python data_gen/build_landing.py --scales 5M 10M --data-dir C:/medallion-data
