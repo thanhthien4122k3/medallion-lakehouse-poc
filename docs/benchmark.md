@@ -89,13 +89,13 @@ Thời gian trung bình ± độ lệch chuẩn, n = 3, đơn vị giây:
 
 Ma trận rút gọn: chỉ chế độ `local[8]` (nhanh nhất ở 1M), 2 lần lặp mỗi quy mô, chạy từ 01:26 đến 01:43 UTC, code version `f67fe7f`. Kết quả 4/4 lần chạy, 12/12 job thành công. Jenkins và cụm Spark tắt trong lúc đo. Dữ liệu sinh bằng seed 42: 5M có 43.125 lỗi cài, 10M có 86.250 lỗi cài.
 
-Thời gian trung bình ± độ lệch chuẩn, đơn vị giây (1M lấy từ ma trận 5.2, n = 3; 5M, 10M n = 2):
+Thời gian trung bình ± độ lệch chuẩn, đơn vị giây (1M n = 3; 5M, 10M n = 2). Hàng 1M là lần đo lại cùng ngày, cùng code `f67fe7f` và cùng điều kiện (`results/do_lai_1M_20261230/`), không lấy từ ma trận 5.2: ở ma trận 5.2 (code `cf2bd1e`) 1M `local[8]` mất 194,3 s, nên không dùng làm mốc so sánh.
 
 | Quy mô | Tổng dòng đầu vào | Bronze | Silver | Gold | Cả pipeline | So với 1M | Dòng/giây |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| 1M | 1.127.050 | 47,0 ± 1,3 | 92,3 ± 6,0 | 54,9 ± 1,7 | 194,3 ± 4,2 | 1,00× | ≈ 5.800 |
-| 5M | 5.635.250 | 46,0 ± 2,6 | 105,7 ± 9,6 | 45,0 ± 1,5 | 196,8 ± 13,7 | 1,01× | ≈ 28.600 |
-| 10M | 11.270.500 | 56,9 ± 8,2 | 167,2 ± 11,8 | 48,6 ± 1,6 | 272,8 ± 21,6 | 1,40× | ≈ 41.300 |
+| 1M | 1.127.050 | 40,6 ± 1,5 | 73,9 ± 1,8 | 45,0 ± 1,4 | 159,5 ± 2,2 | 1,00× | ≈ 7.100 |
+| 5M | 5.635.250 | 46,0 ± 2,6 | 105,7 ± 9,6 | 45,0 ± 1,5 | 196,8 ± 13,7 | 1,23× | ≈ 28.600 |
+| 10M | 11.270.500 | 56,9 ± 8,2 | 167,2 ± 11,8 | 48,6 ± 1,6 | 272,8 ± 21,6 | 1,71× | ≈ 41.300 |
 
 **Số dòng (lần chạy thứ 2 của mỗi quy mô):**
 - 5M: Bronze 250.250 / 375.000 / 5.010.000; Silver hợp lệ 248.250 / 373.875 / 4.970.035; quarantine 2.000 / 1.125 / 39.965; `customer_account` 371.292 dòng; Gold 911 ngày.
@@ -103,8 +103,8 @@ Thời gian trung bình ± độ lệch chuẩn, đơn vị giây (1M lấy từ
 - Kiểm chứng trên chính các batch này (xem `docs/data_model.md` mục 5.3, 5.4): DQ bắt đúng 43.125/43.125 (5M) và 86.250/86.250 (10M) lỗi, không bắt nhầm; Gold lệch 0/31.885 ô ở cả hai quy mô.
 
 **Nhận xét sơ bộ:**
-- Dữ liệu tăng 10 lần (1M lên 10M) nhưng thời gian cả pipeline chỉ tăng 1,4 lần. Ở 1M và 5M, chi phí cố định chiếm phần lớn: khởi động `spark-submit` và JVM (khoảng 6 giây mỗi job), đọc/ghi log giao dịch Delta trên MinIO, các bước `count()` kiểm tra.
-- Silver là job tăng rõ nhất theo quy mô (92 lên 167 giây), vì có loại trùng, kiểm tra khóa ngoại và mã hóa PII trên toàn bộ dòng. Gold gần như không đổi, vì đầu ra chỉ có 911 ngày và đọc Silver đã lọc.
+- Dữ liệu tăng 5 lần thì thời gian cả pipeline tăng 1,23 lần; tăng 10 lần thì thời gian tăng 1,71 lần. Mức tăng không đều: 1M lên 5M thêm khoảng 9 giây mỗi triệu giao dịch, 5M lên 10M thêm khoảng 15 giây, nên không ngoại suy ra quy mô lớn hơn. Ở 1M và 5M, chi phí cố định chiếm phần lớn: khởi động `spark-submit` và JVM (khoảng 6 giây mỗi job), đọc/ghi log giao dịch Delta trên MinIO, các bước `count()` kiểm tra.
+- Silver là job tăng rõ nhất theo quy mô (73,9 lên 167,2 giây, khoảng 2,3 lần), vì có loại trùng, kiểm tra khóa ngoại và mã hóa PII trên toàn bộ dòng. Gold gần như không đổi, vì đầu ra chỉ có 911 ngày và đọc Silver đã lọc.
 - Ở cả ba quy mô, pipeline chạy hết trong khoảng 5 phút trên một máy 8 core, 10 GB RAM cho WSL; không job nào lỗi hay hết bộ nhớ.
 
 Lệnh đã chạy (dữ liệu sinh lại được từ seed):
